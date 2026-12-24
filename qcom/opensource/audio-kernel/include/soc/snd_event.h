@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2018-2019, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2025 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _SND_EVENT_H_
@@ -20,8 +20,8 @@ struct snd_event_ops {
 };
 
 struct snd_event_ops_v2 {
-	int (*enable)(struct device *dev, void *data, int domain);
-	void (*disable)(struct device *dev, void *data, int domain);
+        int (*enable)(struct device *dev, void *data, int domain);
+        void (*disable)(struct device *dev, void *data, int domain);
 };
 
 #ifdef CONFIG_SND_EVENT
@@ -29,17 +29,17 @@ int snd_event_client_register(struct device *dev,
 			      const struct snd_event_ops *snd_ev_ops,
 			      void *data);
 int snd_event_client_register_v2(struct device *dev,
-				const struct snd_event_ops *snd_ev_ops,
-				void *data, int domain);
+                              const struct snd_event_ops *snd_ev_ops,
+                              void *data, int domain);
 int snd_event_client_deregister(struct device *dev);
 int snd_event_master_register(struct device *dev,
 			      const struct snd_event_ops *ops,
 			      struct snd_event_clients *clients,
 			      void *data);
 int snd_event_master_register_v2(struct device *dev,
-				const struct snd_event_ops_v2 *ops_v2,
-				struct snd_event_clients *clients,
-				void *data);
+                              const struct snd_event_ops_v2 *ops_v2,
+                              struct snd_event_clients *clients,
+                              void *data);
 int snd_event_master_deregister(struct device *dev);
 int snd_event_notify(struct device *dev, unsigned int state);
 int snd_event_notify_v2(struct device *dev, unsigned int state, int domain);
@@ -84,7 +84,7 @@ static inline int snd_event_notify(struct device *dev, unsigned int state)
 }
 static inline int snd_event_notify_v2(struct device *dev, unsigned int state, int domain)
 {
-	return 0;
+        return 0;
 }
 static inline void snd_event_mstr_add_client(struct snd_event_clients **snd_clients,
 			    int (*compare)(struct device *, void *),

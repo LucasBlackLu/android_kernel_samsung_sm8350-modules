@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2015-2017, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/device.h>
@@ -232,7 +232,7 @@ static int regmap_swr_read(void *context,
 			__func__, reg_size);
 		return -EINVAL;
 	}
-
+	
 	mutex_lock(&swr_rw_lock);
 	ret = regmap_swr_reg_address_get(swr, &reg_addr, reg, reg_size);
 	if (ret < 0) {

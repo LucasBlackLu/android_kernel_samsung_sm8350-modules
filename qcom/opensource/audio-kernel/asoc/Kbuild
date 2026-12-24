@@ -9,115 +9,130 @@ endif
 ifeq ($(KERNEL_BUILD), 1)
 	# These are configurable via Kconfig for kernel-based builds
 	# Need to explicitly configure for Android-based builds
-	ifeq  ($(TARGET_SUPPORT), sa410m)
-		AUDIO_ROOT := $(shell pwd)/../../../../vendor/qcom/opensource/audio-kernel
-	else
-		AUDIO_BLD_DIR := $(shell pwd)/kernel/msm-5.4
-		AUDIO_ROOT := $(AUDIO_BLD_DIR)/techpack/audio
-	endif
-endif
-
-ifeq ($(TARGET_SUPPORT), sa410m)
-	include $(AUDIO_ROOT)/config/sa410mauto.conf
-	export
-	INCS    +=  -include $(AUDIO_ROOT)/config/sa410mautoconf.h
+	AUDIO_BLD_DIR := $(shell pwd)/kernel/msm-5.4
+	AUDIO_ROOT := $(AUDIO_BLD_DIR)/techpack/audio
 endif
 
 ifeq ($(CONFIG_SND_SOC_AUTO), y)
 	ifdef CONFIG_SND_SOC_SA8155
 		include $(AUDIO_ROOT)/config/sa8155auto.conf
+		export
 		INCS    +=  -include $(AUDIO_ROOT)/config/sa8155autoconf.h
 	endif
 	ifdef CONFIG_SND_SOC_SA6155
 		include $(AUDIO_ROOT)/config/sa6155auto.conf
+		export
 		INCS    +=  -include $(AUDIO_ROOT)/config/sa6155autoconf.h
 	endif
 	ifdef CONFIG_SND_SOC_GVM
-		ifeq ($(QTI_TECHPACK_KERNEL_6_1), true)
-			include $(AUDIO_ROOT)/config/gvmautolv.conf
-			INCS    +=  -include $(AUDIO_ROOT)/config/gvmautolvconf.h
-		else
-			include $(AUDIO_ROOT)/config/gvmauto.conf
-			INCS    +=  -include $(AUDIO_ROOT)/config/gvmautoconf.h
-		endif
+	    include $(AUDIO_ROOT)/config/gvmauto.conf
+		export
+		INCS    +=  -include $(AUDIO_ROOT)/config/gvmautoconf.h
 	endif
-	ifdef CONFIG_SND_SOC_GVM_SA8295
-		include $(AUDIO_ROOT)/config/sa8295gvmauto.conf
-		INCS    +=  -include $(AUDIO_ROOT)/config/sa8295gvmautoconf.h
-	endif
+
 else
-	ifeq ($(KERNEL_BUILD), 0)
-		ifeq ($(CONFIG_ARCH_SM8150), y)
-			ifdef CONFIG_SND_SOC_SA8155
-				include $(AUDIO_ROOT)/config/sa8155auto.conf
-				INCS    +=  -include $(AUDIO_ROOT)/config/sa8155autoconf.h
-			else
-				include $(AUDIO_ROOT)/config/sm8150auto.conf
-				INCS    +=  -include $(AUDIO_ROOT)/config/sm8150autoconf.h
-			endif
+ifeq ($(KERNEL_BUILD), 0)
+	ifeq ($(CONFIG_ARCH_SM8150), y)
+		ifdef CONFIG_SND_SOC_SA8155
+			include $(AUDIO_ROOT)/config/sa8155auto.conf
+			export
+			INCS    +=  -include $(AUDIO_ROOT)/config/sa8155autoconf.h
+		else
+			include $(AUDIO_ROOT)/config/sm8150auto.conf
+			export
+			INCS    +=  -include $(AUDIO_ROOT)/config/sm8150autoconf.h
 		endif
-		ifeq ($(CONFIG_ARCH_SM6150), y)
-			ifdef CONFIG_SND_SOC_SA6155
-				include $(AUDIO_ROOT)/config/sa6155auto.conf
-				INCS    +=  -include $(AUDIO_ROOT)/config/sa6155autoconf.h
-			else
-				include $(AUDIO_ROOT)/config/sm6150auto.conf
-				INCS    +=  -include $(AUDIO_ROOT)/config/sm6150autoconf.h
-			endif
-		endif
-		ifeq ($(CONFIG_ARCH_TRINKET), y)
+	endif
+	ifeq ($(CONFIG_ARCH_SM6150), y)
+		ifdef CONFIG_SND_SOC_SA6155
+			include $(AUDIO_ROOT)/config/sa6155auto.conf
+			export
+			INCS    +=  -include $(AUDIO_ROOT)/config/sa6155autoconf.h
+		else
 			include $(AUDIO_ROOT)/config/sm6150auto.conf
 			export
 			INCS    +=  -include $(AUDIO_ROOT)/config/sm6150autoconf.h
 		endif
-		ifeq ($(CONFIG_ARCH_KONA), y)
-			include $(AUDIO_ROOT)/config/konaauto.conf
-			INCS    +=  -include $(AUDIO_ROOT)/config/konaautoconf.h
-		endif
-		ifeq ($(CONFIG_ARCH_LITO), y)
-			include $(AUDIO_ROOT)/config/litoauto.conf
+	endif
+	ifeq ($(CONFIG_ARCH_TRINKET), y)
+		include $(AUDIO_ROOT)/config/sm6150auto.conf
+		export
+		INCS    +=  -include $(AUDIO_ROOT)/config/sm6150autoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_KONA), y)
+		include $(AUDIO_ROOT)/config/konaauto.conf
+		INCS    +=  -include $(AUDIO_ROOT)/config/konaautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_WAIPIO), y)
+		include $(AUDIO_ROOT)/config/waipioauto.conf
+		INCS    +=  -include $(AUDIO_ROOT)/config/waipioautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_KALAMA), y)
+		include $(AUDIO_ROOT)/config/kalamaauto.conf
+		INCS    +=  -include $(AUDIO_ROOT)/config/kalamaautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_PINEAPPLE), y)
+		include $(AUDIO_ROOT)/config/pineappleauto.conf
+		INCS    +=  -include $(AUDIO_ROOT)/config/pineappleautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_SUN), y)
+		include $(AUDIO_ROOT)/config/sunauto.conf
+		INCS    +=  -include $(AUDIO_ROOT)/config/sunautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_KERA), y)
+		include $(AUDIO_ROOT)/config/keraauto.conf
+		INCS    +=  -include $(AUDIO_ROOT)/config/keraautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_LITO), y)
+		include $(AUDIO_ROOT)/config/litoauto.conf
+		export
+		INCS    +=  -include $(AUDIO_ROOT)/config/litoautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_KHAJE), y)
+		include $(AUDIO_ROOT)/config/bengalauto.conf
+		export
+		INCS    +=  -include $(AUDIO_ROOT)/config/bengalautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_HOLI), y)
+		include $(AUDIO_ROOT)/config/holiauto.conf
+		INCS    +=  -include $(AUDIO_ROOT)/config/holiautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_BLAIR), y)
+		include $(AUDIO_ROOT)/config/holiauto.conf
+		INCS    +=  -include $(AUDIO_ROOT)/config/holiautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_SDMSHRIKE), y)
+		ifdef CONFIG_SND_SOC_SA8155
+			include $(AUDIO_ROOT)/config/sa8155auto.conf
 			export
-			INCS    +=  -include $(AUDIO_ROOT)/config/litoautoconf.h
-		endif
-		ifeq ($(CONFIG_ARCH_BENGAL), y)
-			include $(AUDIO_ROOT)/config/bengalauto.conf
+			INCS    +=  -include $(AUDIO_ROOT)/config/sa8155autoconf.h
+		else
+			include $(AUDIO_ROOT)/config/sm8150auto.conf
 			export
-			INCS    +=  -include $(AUDIO_ROOT)/config/bengalautoconf.h
-		endif
-		ifeq ($(CONFIG_ARCH_YUPIK), y)
-			include $(AUDIO_ROOT)/config/lahainaauto.conf
-			export
-			INCS    +=  -include $(AUDIO_ROOT)/config/lahainaautoconf.h
-		endif
-		ifeq ($(CONFIG_ARCH_LAHAINA), y)
-			include $(AUDIO_ROOT)/config/lahainaauto.conf
-			export
-			INCS    +=  -include $(AUDIO_ROOT)/config/lahainaautoconf.h
-		endif
-		ifeq ($(CONFIG_ARCH_SDMSHRIKE), y)
-			ifdef CONFIG_SND_SOC_SA8155
-				include $(AUDIO_ROOT)/config/sa8155auto.conf
-				INCS    +=  -include $(AUDIO_ROOT)/config/sa8155autoconf.h
-			else
-				include $(AUDIO_ROOT)/config/sm8150auto.conf
-				INCS    +=  -include $(AUDIO_ROOT)/config/sm8150autoconf.h
-			endif
-		endif
-		ifeq ($(CONFIG_ARCH_QCS405), y)
-			include $(AUDIO_ROOT)/config/qcs405auto.conf
-			export
-			INCS    +=  -include $(AUDIO_ROOT)/config/qcs405autoconf.h
-		endif
-		ifeq ($(CONFIG_QTI_QUIN_GVM), y)
-			ifeq ($(QTI_TECHPACK_KERNEL_6_1), true)
-				include $(AUDIO_ROOT)/config/gvmautolv.conf
-				INCS    +=  -include $(AUDIO_ROOT)/config/gvmautolvconf.h
-			else
-				include $(AUDIO_ROOT)/config/gvmauto.conf
-				INCS    +=  -include $(AUDIO_ROOT)/config/gvmautoconf.h
-			endif
+			INCS    +=  -include $(AUDIO_ROOT)/config/sm8150autoconf.h
 		endif
 	endif
+	ifeq ($(CONFIG_ARCH_QCS405), y)
+		include $(AUDIO_ROOT)/config/qcs405auto.conf
+		export
+		INCS    +=  -include $(AUDIO_ROOT)/config/qcs405autoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_YUPIK), y)
+		include $(AUDIO_ROOT)/config/lahainaauto.conf
+		export
+		INCS    +=  -include $(AUDIO_ROOT)/config/lahainaautoconf.h
+	endif
+	ifeq ($(CONFIG_QTI_QUIN_GVM), y)
+		include $(AUDIO_ROOT)/config/gvmauto.conf
+		export
+		INCS    +=  -include $(AUDIO_ROOT)/config/gvmautoconf.h
+	endif
+	ifeq ($(CONFIG_ARCH_SDXLEMUR), y)
+		include $(AUDIO_ROOT)/config/sdxlemurauto.conf
+		export
+		INCS    +=  -include $(AUDIO_ROOT)/config/sdxlemurautoconf.h
+	endif
+endif
 endif
 
 # As per target team, build is done as follows:
@@ -137,7 +152,7 @@ endif
 # config.
 
 ############ UAPI ############
-UAPI_DIR :=	uapi
+UAPI_DIR :=	uapi/audio
 UAPI_INC :=	-I$(AUDIO_ROOT)/include/$(UAPI_DIR)
 
 ############ COMMON ############
@@ -146,7 +161,8 @@ COMMON_INC :=	-I$(AUDIO_ROOT)/$(COMMON_DIR)
 
 ############ ASoC Drivers ############
 
-MACHINE_OBJS += msm-common.o
+MACHINE_OBJS += msm_common.o
+MACHINE_LAHAINA_OBJS += msm_common.o
 
 # for SM8150 sound card driver
 ifdef CONFIG_SND_SOC_SM8150
@@ -176,11 +192,36 @@ endif
 
 # for LAHAINA sound card driver
 ifdef CONFIG_SND_SOC_LAHAINA
-	MACHINE_OBJS += lahaina.o
+	MACHINE_LAHAINA_OBJS += lahaina.o
 endif
 
-ifdef CONFIG_SND_SOC_MDM9650
-	MACHINE_OBJS += sdx-target.o
+# for WAIPIO sound card driver
+ifdef CONFIG_SND_SOC_WAIPIO
+	MACHINE_OBJS += waipio.o
+endif
+
+# for KALAMA sound card driver
+ifdef CONFIG_SND_SOC_KALAMA
+	MACHINE_OBJS += kalama.o
+endif
+
+ifdef CONFIG_SND_SOC_VIENNA
+	MACHINE_OBJS += vienna.o
+endif
+
+# for PINEAPPLE sound card driver
+ifdef CONFIG_SND_SOC_PINEAPPLE
+	MACHINE_OBJS += pineapple.o
+endif
+
+# for SUN sound card driver
+ifdef CONFIG_SND_SOC_SUN
+	MACHINE_OBJS += sun.o
+endif
+
+# for KERA sound card driver
+ifdef CONFIG_SND_SOC_KERA
+	MACHINE_OBJS += sun.o
 endif
 
 # for HOLI sound card driver
@@ -197,75 +238,28 @@ ifdef CONFIG_SND_SOC_BENGAL
 	MACHINE_OBJS += bengal.o
 endif
 
-ifdef CONFIG_SND_SOC_SA410M
-    MACHINE_OBJS += sa410m.o
-endif
-
 # for sa8155 sound card driver
 ifdef CONFIG_SND_SOC_SA8155
 	MACHINE_OBJS += sa8155.o
 endif
 
-ifdef CONFIG_SND_SOC_GVM
-	MACHINE_OBJS += sa8155.o
+ifdef CONFIG_SND_SOC_QDSP6V2
+	PLATFORM_OBJS += platform_init.o
 endif
 
-# for gvmgh sound card driver
+# Samsung audio adaptation (ported from sm8350 5.4; requires q6dsp API port
+# from common/sound/soc/qcom/qdsp6 before CONFIG_SEC_SND_ADAPTATION can build)
+ifdef CONFIG_SEC_SND_ADAPTATION
+	PLATFORM_OBJS += sec_audio_adaptation.o
+	PLATFORM_OBJS += sec_voice_adaptation.o
+endif
+
+ifdef CONFIG_SND_SOC_SDX
+	MACHINE_OBJS += sdx-target.o
+endif
+
 ifdef CONFIG_SND_SOC_GVM_AUTO_SPF
     SPF_MACHINE_OBJS += gvm_auto_spf_dummy.o
-endif
-
-# for sa8295 sound card driver
-ifdef CONFIG_SND_SOC_SA8295
-	MACHINE_OBJS += sa8155.o
-endif
-
-ifdef CONFIG_SND_SOC_CPE
-	CPE_LSM_OBJS += msm-cpe-lsm.o
-endif
-
-ifdef CONFIG_SND_SOC_QDSP6V2
-	PLATFORM_OBJS += msm-audio-effects-q6-v2.o
-	PLATFORM_OBJS += msm-compress-q6-v2.o
-#	PLATFORM_OBJS += msm-common.o
-	PLATFORM_OBJS += msm-dai-fe.o
-	PLATFORM_OBJS += msm-dai-q6-hdmi-v2.o
-	PLATFORM_OBJS += msm-dai-q6-v2.o
-	PLATFORM_OBJS += msm-dai-stub-v2.o
-	PLATFORM_OBJS += msm-lsm-client.o
-	PLATFORM_OBJS += msm-pcm-afe-v2.o
-	PLATFORM_OBJS += msm-pcm-dtmf-v2.o
-	PLATFORM_OBJS += msm-pcm-hostless.o
-#	PLATFORM_OBJS += msm-pcm-host-voice-v2.o
-	PLATFORM_OBJS += msm-pcm-loopback-v2.o
-ifndef CONFIG_SND_SOC_SA410M
-	PLATFORM_OBJS += msm-pcm-q6-noirq.o
-endif
-	PLATFORM_OBJS += msm-pcm-q6-v2.o
-	ifdef CONFIG_BOARD_AUTO_AUDIO
-		PLATFORM_OBJS += msm-pcm-routing-auto.o
-	else
-		PLATFORM_OBJS += msm-pcm-routing-v2.o
-		PLATFORM_OBJS += msm-pcm-voice-v2.o
-		PLATFORM_OBJS += msm-pcm-voip-v2.o
-	endif
-	ifdef CONFIG_BOARD_AUTO_AUDIO
-		PLATFORM_OBJS += platform_init_auto.o
-	else
-		PLATFORM_OBJS += platform_init.o
-	endif
-endif
-ifdef CONFIG_DOLBY_DS2
-	PLATFORM_OBJS += msm-ds2-dap-config.o
-endif
-ifdef CONFIG_DOLBY_LICENSE
-	PLATFORM_OBJS += msm-ds2-dap-config.o
-endif
-ifdef CONFIG_SND_HWDEP_ROUTING
-	PLATFORM_OBJS += msm-pcm-routing-devdep.o
-endif
-ifdef CONFIG_QTI_PP
-	PLATFORM_OBJS += msm-qti-pp-config.o
 endif
 
 LINUX_INC +=	-Iinclude/linux
@@ -300,15 +294,9 @@ ifeq ($(call cc-option-yn, -Wheader-guard),y)
 EXTRA_CFLAGS += -Wheader-guard
 endif
 
-ifeq ($(KERNEL_BUILD), 0)
-KBUILD_EXTRA_SYMBOLS +=$(OUT)/obj/vendor/qcom/opensource/audio-kernel/dsp/Module.symvers
-KBUILD_EXTRA_SYMBOLS +=$(OUT)/obj/vendor/qcom/opensource/audio-kernel/asoc/codecs/Module.symvers
-KBUILD_EXTRA_SYMBOLS +=$(OUT)/obj/vendor/qcom/opensource/audio-kernel/asoc/codecs/wcd934x/Module.symvers
-KBUILD_EXTRA_SYMBOLS +=$(OUT)/obj/vendor/qcom/opensource/audio-kernel/asoc/codecs/wcd937x/Module.symvers
+ifeq ($(KERNEL_BUILD), 1)
+	obj-y += codecs/
 endif
-
-obj-y += codecs/
-
 # Module information used by KBuild framework
 obj-$(CONFIG_SND_SOC_QDSP6V2) += platform_dlkm.o
 platform_dlkm-y := $(PLATFORM_OBJS)
@@ -328,10 +316,25 @@ machine_dlkm-y := $(MACHINE_OBJS)
 obj-$(CONFIG_SND_SOC_KONA) += machine_dlkm.o
 machine_dlkm-y := $(MACHINE_OBJS)
 
-obj-$(CONFIG_SND_SOC_LAHAINA) += machine_dlkm.o
+obj-$(CONFIG_SND_SOC_LAHAINA) += machine_lahaina_dlkm.o
+machine_lahaina_dlkm-y := $(MACHINE_LAHAINA_OBJS)
+
+obj-$(CONFIG_SND_SOC_WAIPIO) += machine_dlkm.o
 machine_dlkm-y := $(MACHINE_OBJS)
 
-obj-$(CONFIG_SND_SOC_MDM9650) += machine_dlkm.o
+obj-$(CONFIG_SND_SOC_KALAMA) += machine_dlkm.o
+machine_dlkm-y := $(MACHINE_OBJS)
+
+obj-$(CONFIG_SND_SOC_VIENNA) += machine_dlkm.o
+machine_dlkm-y := $(MACHINE_OBJS)
+
+obj-$(CONFIG_SND_SOC_PINEAPPLE) += machine_dlkm.o
+machine_dlkm-y := $(MACHINE_OBJS)
+
+obj-$(CONFIG_SND_SOC_SUN) += machine_dlkm.o
+machine_dlkm-y := $(MACHINE_OBJS)
+
+obj-$(CONFIG_SND_SOC_KERA) += machine_dlkm.o
 machine_dlkm-y := $(MACHINE_OBJS)
 
 obj-$(CONFIG_SND_SOC_HOLI) += machine_dlkm.o
@@ -343,23 +346,15 @@ machine_dlkm-y := $(MACHINE_OBJS)
 obj-$(CONFIG_SND_SOC_BENGAL) += machine_dlkm.o
 machine_dlkm-y := $(MACHINE_OBJS)
 
-obj-$(CONFIG_SND_SOC_SA410M) += machine_dlkm.o
-machine_dlkm-y := $(MACHINE_OBJS)
-
 obj-$(CONFIG_SND_SOC_SA8155) += machine_dlkm.o
 machine_dlkm-y := $(MACHINE_OBJS)
 
-obj-$(CONFIG_SND_SOC_SA8295) += machine_dlkm.o
+obj-$(CONFIG_SND_SOC_SDX) += machine_dlkm.o
 machine_dlkm-y := $(MACHINE_OBJS)
-
-obj-$(CONFIG_SND_SOC_GVM) += machine_dlkm.o
-machine_dlkm-y := $(MACHINE_OBJS)
-
-obj-$(CONFIG_SND_SOC_CPE) += cpe_lsm_dlkm.o
-cpe_lsm_dlkm-y := $(CPE_LSM_OBJS)
 
 obj-$(CONFIG_SND_SOC_GVM_AUTO_SPF) += spf_machine_dlkm.o
 spf_machine_dlkm-y := $(SPF_MACHINE_OBJS)
+
 
 # inject some build related information
 DEFINES += -DBUILD_TIMESTAMP=\"$(shell date -u +'%Y-%m-%dT%H:%M:%SZ')\"

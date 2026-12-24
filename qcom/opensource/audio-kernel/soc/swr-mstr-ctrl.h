@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2015-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _SWR_WCD_CTRL_H
@@ -195,9 +195,6 @@ struct swr_mstr_ctrl {
 	u32 wr_fifo_depth;
 	u32 num_auto_enum;
 	bool enable_slave_irq;
-	u64 phy_dev[SWRM_NUM_AUTO_ENUM_SLAVES + 1];
-	u64 logical_dev[SWRM_NUM_AUTO_ENUM_SLAVES + 1];
-	bool use_custom_phy_addr;
 	u32 is_always_on;
 	bool clk_stop_wakeup;
 	struct swr_port_params pp[SWR_UC_MAX][SWR_MAX_MSTR_PORT_NUM];/*max_devNum * max_ports 11 * 14 */

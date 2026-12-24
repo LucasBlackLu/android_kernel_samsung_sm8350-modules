@@ -64,8 +64,6 @@ enum {
 	HPH_COMP_DELAY,
 	HPH_PA_DELAY,
 	AMIC2_BCS_ENABLE,
-	WCD_HPHL_EN,
-	WCD_EAR_EN,
 };
 
 static const DECLARE_TLV_DB_SCALE(line_gain, 0, 7, 1);
@@ -107,7 +105,9 @@ static struct regmap_irq_chip wcd937x_regmap_irq_chip = {
 	.mask_base = WCD937X_DIGITAL_INTR_MASK_0,
 	.ack_base = WCD937X_DIGITAL_INTR_CLEAR_0,
 	.use_ack = 1,
+//#if IS_ENABLED(CONFIG_AUDIO_QGKI)
 	.clear_ack = 1,
+//#endif
 	.runtime_pm = false,
 	.handle_post_irq = wcd937x_handle_post_irq,
 	.irq_drv_data = NULL,
@@ -957,7 +957,6 @@ static int wcd937x_codec_enable_hphl_pa(struct snd_soc_dapm_widget *w,
 		set_bit(HPH_PA_DELAY, &wcd937x->status_mask);
 		snd_soc_component_update_bits(component,
 				WCD937X_DIGITAL_PDM_WD_CTL0, 0x17, 0x13);
-		set_bit(WCD_HPHL_EN, &wcd937x->status_mask);
 		break;
 	case SND_SOC_DAPM_POST_PMU:
 		/*
@@ -988,14 +987,12 @@ static int wcd937x_codec_enable_hphl_pa(struct snd_soc_dapm_widget *w,
 				WCD937X_IRQ_HPHL_PDM_WD_INT);
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
-		if (!test_bit(WCD_EAR_EN, &wcd937x->status_mask)) {
-			wcd_disable_irq(&wcd937x->irq_info,
+		wcd_disable_irq(&wcd937x->irq_info,
 				WCD937X_IRQ_HPHL_PDM_WD_INT);
-			if (wcd937x->update_wcd_event)
-				wcd937x->update_wcd_event(wcd937x->handle,
+		if (wcd937x->update_wcd_event)
+			wcd937x->update_wcd_event(wcd937x->handle,
 						SLV_BOLERO_EVT_RX_MUTE,
 						(WCD_RX1 << 0x10 | 0x1));
-		}
 		blocking_notifier_call_chain(&wcd937x->mbhc->notifier,
 					     WCD_EVENT_PRE_HPHL_PA_OFF,
 					     &wcd937x->mbhc->wcd_mbhc);
@@ -1026,7 +1023,6 @@ static int wcd937x_codec_enable_hphl_pa(struct snd_soc_dapm_widget *w,
 			     WCD_CLSH_EVENT_POST_PA,
 			     WCD_CLSH_STATE_HPHL,
 			     hph_mode);
-		clear_bit(WCD_HPHL_EN, &wcd937x->status_mask);
 		break;
 	};
 	return ret;
@@ -1115,12 +1111,10 @@ static int wcd937x_codec_enable_ear_pa(struct snd_soc_dapm_widget *w,
 			snd_soc_component_update_bits(component,
 					WCD937X_DIGITAL_PDM_WD_CTL2,
 					0x05, 0x05);
-		else {
+		else
 			snd_soc_component_update_bits(component,
 					WCD937X_DIGITAL_PDM_WD_CTL0,
 					0x17, 0x13);
-			set_bit(WCD_EAR_EN, &wcd937x->status_mask);
-		}
 		if (!wcd937x->comp1_enable)
 			snd_soc_component_update_bits(component,
 				WCD937X_ANA_EAR_COMPANDER_CTL, 0x80, 0x80);
@@ -1143,24 +1137,16 @@ static int wcd937x_codec_enable_ear_pa(struct snd_soc_dapm_widget *w,
 					WCD937X_IRQ_HPHL_PDM_WD_INT);
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
-		if (wcd937x->ear_rx_path & EAR_RX_PATH_AUX) {
+		if (wcd937x->ear_rx_path & EAR_RX_PATH_AUX)
 			wcd_disable_irq(&wcd937x->irq_info,
 					WCD937X_IRQ_AUX_PDM_WD_INT);
-			if (wcd937x->update_wcd_event)
-				wcd937x->update_wcd_event(wcd937x->handle,
-					SLV_BOLERO_EVT_RX_MUTE,
-					(WCD_RX1 << 0x10 | 0x1));
-		}
-		else {
-			if(!test_bit(WCD_HPHL_EN, &wcd937x->status_mask)) {
-				wcd_disable_irq(&wcd937x->irq_info,
+		else
+			wcd_disable_irq(&wcd937x->irq_info,
 					WCD937X_IRQ_HPHL_PDM_WD_INT);
-				if (wcd937x->update_wcd_event)
-					wcd937x->update_wcd_event(wcd937x->handle,
+		if (wcd937x->update_wcd_event)
+			wcd937x->update_wcd_event(wcd937x->handle,
 						SLV_BOLERO_EVT_RX_MUTE,
 						(WCD_RX1 << 0x10 | 0x1));
-			}
-		}
 		break;
 	case SND_SOC_DAPM_POST_PMD:
 		if (!wcd937x->comp1_enable)
@@ -1177,28 +1163,10 @@ static int wcd937x_codec_enable_ear_pa(struct snd_soc_dapm_widget *w,
 			snd_soc_component_update_bits(component,
 					WCD937X_DIGITAL_PDM_WD_CTL2,
 					0x05, 0x00);
-		else {
+		else
 			snd_soc_component_update_bits(component,
 					WCD937X_DIGITAL_PDM_WD_CTL0,
 					0x17, 0x00);
-			clear_bit(WCD_EAR_EN, &wcd937x->status_mask);
-		}
-		usleep_range(10000, 10010);
-		/* disable EAR CnP FSM */
-		snd_soc_component_update_bits(component,
-					WCD937X_EAR_EAR_EN_REG,
-					0x02, 0x00);
-		/* toggle EAR PA to let PA control registers take effect */
-		snd_soc_component_update_bits(component,
-					WCD937X_ANA_EAR,
-					0x80, 0x80);
-		snd_soc_component_update_bits(component,
-					WCD937X_ANA_EAR,
-					0x80, 0x00);
-		/* enable EAR CnP FSM */
-		snd_soc_component_update_bits(component,
-					WCD937X_EAR_EAR_EN_REG,
-					0x02, 0x02);
 		break;
 	};
 	return ret;
@@ -1248,16 +1216,13 @@ static int wcd937x_enable_rx1(struct snd_soc_dapm_widget *w,
 			wcd937x_rx_connect_port(component, COMP_L, true);
 		break;
 	case SND_SOC_DAPM_POST_PMD:
-		if (!test_bit(WCD_HPHL_EN, &wcd937x->status_mask) &&
-			!test_bit(WCD_EAR_EN, &wcd937x->status_mask)) {
-			wcd937x_rx_connect_port(component, HPH_L, false);
-			if (wcd937x->comp1_enable)
-				wcd937x_rx_connect_port(component, COMP_L, false);
-			wcd937x_rx_clk_disable(component);
-			snd_soc_component_update_bits(component,
+		wcd937x_rx_connect_port(component, HPH_L, false);
+		if (wcd937x->comp1_enable)
+			wcd937x_rx_connect_port(component, COMP_L, false);
+		wcd937x_rx_clk_disable(component);
+		snd_soc_component_update_bits(component,
 				WCD937X_DIGITAL_CDC_DIG_CLK_CTL,
 				0x01, 0x00);
-		}
 		break;
 	};
 	return 0;
@@ -2832,31 +2797,6 @@ static ssize_t wcd937x_variant_read(struct snd_info_entry *entry,
 static struct snd_info_entry_ops wcd937x_variant_ops = {
 	.read = wcd937x_variant_read,
 };
-
-/*
-* wcd937x_get_codec_variant
-* @component: component instance
-*
-* Return: codec variant or -EINVAL in error.
-*/
-
-int wcd937x_get_codec_variant(struct snd_soc_component *component)
-{
-	struct wcd937x_priv *priv = NULL;
-
-	if (!component)
- 		return -EINVAL;
- 
-	priv = snd_soc_component_get_drvdata(component);
- 	if (!priv) {
- 		dev_err(component->dev,
- 			"%s:wcd937x not probed\n", __func__);
- 		return -EINVAL;
- 	}
-
-	return priv->variant;
-}
-EXPORT_SYMBOL(wcd937x_get_codec_variant);
 
 /*
  * wcd937x_info_create_codec_entry - creates wcd937x module

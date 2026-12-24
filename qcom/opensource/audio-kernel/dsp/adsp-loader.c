@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2014, 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/init.h>
@@ -11,7 +11,7 @@
 #include <linux/string.h>
 #include <linux/delay.h>
 #include <linux/platform_device.h>
-#include <ipc/apr.h>
+#include <dsp/spf-core.h>
 #include <linux/of_device.h>
 #include <linux/sysfs.h>
 #include <linux/workqueue.h>
@@ -19,7 +19,6 @@
 #include <linux/slab.h>
 #include <linux/remoteproc.h>
 #include <linux/remoteproc/qcom_rproc.h>
-#include <linux/remoteproc.h>
 #include <linux/version.h>
 
 #define Q6_PIL_GET_DELAY_MS 100
@@ -67,50 +66,19 @@ static struct attribute *attrs[] = {
 static struct work_struct adsp_ldr_work;
 static struct platform_device *adsp_private;
 static void adsp_loader_unload(struct platform_device *pdev);
-static void adsp_loader_do(struct platform_device *pdev);
 
-static void adsp_load_state_notify_cb(enum apr_subsys_state state,
-		void *phandle)
-{
-	struct platform_device *pdev = adsp_private;
-	struct adsp_loader_private *priv = NULL;
-	struct rproc *adsp_dev = NULL;
-
-	priv = platform_get_drvdata(pdev);
-	if (!priv)
-		return;
-	if (phandle != adsp_private) {
-		dev_err(&pdev->dev, "%s: callback is not for adsp-loader client\n", __func__);
-		return;
-	}
-	dev_dbg(&pdev->dev, "%s: Received cb for ADSP restart\n", __func__);
-	if (state == APR_SUBSYS_UNKNOWN) {
-		adsp_dev = (struct rproc *)priv->pil_h;
-		if (!adsp_dev)
-			return;
-
-		rproc_shutdown(adsp_dev);
-		adsp_loader_do(adsp_private);
-		dev_dbg(&pdev->dev, "%s: ADSP restarted\n", __func__);
-	}
-	else
-		dev_dbg(&pdev->dev, "%s: Ignore restart request for ADSP\n", __func__);
-}
 
 static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 {
 	struct platform_device *pdev = adsp_private;
 	struct adsp_loader_private *priv = NULL;
 	const char *adsp_dt = "qcom,adsp-state";
-	const char *qcom_quinvm = "qcom,quinvm";
 	int rc = 0;
 	u32 adsp_state;
 	struct property *prop;
 	int size;
-	phandle rproc_handle;
+	phandle rproc_phandle;
 	struct rproc *rproc;
-	void *padsp_restart_cb = &adsp_load_state_notify_cb;
-	const char *image;
 
 	if (!pdev) {
 		dev_err(&pdev->dev, "%s: Platform device null\n", __func__);
@@ -126,7 +94,7 @@ static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 	priv = platform_get_drvdata(pdev);
 	if (!priv) {
 		dev_err(&pdev->dev,
-				" %s: Private data get failed\n", __func__);
+		" %s: Private data get failed\n", __func__);
 		goto fail;
 	}
 
@@ -134,35 +102,34 @@ static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 	if (rc) {
 		dev_err(&pdev->dev,
 			"%s: ADSP state = %x\n", __func__, adsp_state);
+	}
+
+	if (priv->ssr_triggered) {
+		priv->ssr_triggered = false;
+		if (rc)
+			adsp_state = SPF_SUBSYS_DOWN;
+	} else if (rc) {
+		dev_err(&pdev->dev,
+			"%s: failed to read adsp state\n", __func__);
 		goto fail;
 	}
 
-	if (!of_machine_is_compatible(qcom_quinvm)) {
-		prop = of_find_property(pdev->dev.of_node, "qcom,rproc-handle",
-						&size);
-		if (!prop) {
-			dev_err(&pdev->dev, "Missing remoteproc handle\n");
-			goto fail;
-		}
-
-		rproc_handle = be32_to_cpup(prop->value);
-		priv->pil_h = rproc_get_by_phandle(rproc_handle);
-		if (!priv->pil_h)
-			goto fail;
-	}
-
-	rproc = priv->pil_h;
-	rc = of_property_read_string(pdev->dev.of_node,
-			"qcom,proc-img-to-load",
-			&image);
-	if (rc) {
-		dev_err(&pdev->dev,
+	prop = of_find_property(pdev->dev.of_node, "qcom,proc-img-to-load",
+					&size);
+	if (!prop) {
+		dev_dbg(&pdev->dev,
 			"%s: loading default image ADSP\n", __func__);
 		goto load_adsp;
 	}
-	if (!strcmp(image, "modem")) {
-		adsp_state = apr_get_modem_state();
-		if (adsp_state == APR_SUBSYS_DOWN) {
+
+	rproc_phandle = be32_to_cpup(prop->value);
+	priv->pil_h = rproc_get_by_phandle(rproc_phandle);
+	if (!priv->pil_h)
+		goto fail;
+
+	rproc = priv->pil_h;
+	if (!strcmp(rproc->name, "modem")) {
+		if (adsp_state == SPF_SUBSYS_DOWN) {
 			rc = rproc_boot(priv->pil_h);
 			if (IS_ERR(priv->pil_h) || rc) {
 				dev_err(&pdev->dev, "%s: pil get failed,\n",
@@ -170,38 +137,47 @@ static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 				goto fail;
 			}
 
-			/* Set the state of the ADSP in APR driver */
-			apr_set_modem_state(APR_SUBSYS_LOADED);
-		} else if (adsp_state == APR_SUBSYS_LOADED) {
+		} else if (adsp_state == SPF_SUBSYS_LOADED) {
 			dev_dbg(&pdev->dev,
 			"%s: MDSP state = %x\n", __func__, adsp_state);
 		}
 
 		dev_dbg(&pdev->dev, "%s: Q6/MDSP image is loaded\n", __func__);
-		return;
 	}
 
 load_adsp:
 	{
-		adsp_state = apr_get_q6_state();
-		if (adsp_state == APR_SUBSYS_DOWN) {
-			dev_err(&pdev->dev, "M - Start ADSP\n");
+		adsp_state = spf_core_is_apm_ready(ADSP_LOADER_APM_TIMEOUT_MS);
+		if (adsp_state == SPF_SUBSYS_DOWN) {
+			if (!priv->adsp_fw_name) {
+				dev_info(&pdev->dev, "%s: Load default ADSP\n",
+					__func__);
+			} else {
+				dev_info(&pdev->dev, "%s: Load ADSP with fw name %s\n",
+					__func__, priv->adsp_fw_name);
+				rc = rproc_set_firmware(priv->pil_h,
+					priv->adsp_fw_name);
+				if (rc) {
+					dev_err(&pdev->dev, "%s: rproc set firmware failed,\n",
+						__func__);
+					goto fail;
+				}
+			}
 			rc = rproc_boot(priv->pil_h);
-
 			if (rc) {
 				dev_err(&pdev->dev, "%s: pil get failed,\n",
 					__func__);
 				goto fail;
 			}
-		} else if (adsp_state == APR_SUBSYS_LOADED) {
+		} else if (adsp_state == SPF_SUBSYS_LOADED) {
 			dev_dbg(&pdev->dev,
-			"%s: ADSP state = %x\n", __func__, adsp_state);
+				"%s: ADSP state = %x\n", __func__, adsp_state);
 		}
 
 		dev_dbg(&pdev->dev, "%s: Q6/ADSP image is loaded\n", __func__);
-		apr_register_adsp_state_cb(padsp_restart_cb, adsp_private);
 		return;
 	}
+
 fail:
 	dev_err(&pdev->dev, "%s: Q6 image loading failed\n", __func__);
 }
@@ -280,7 +256,6 @@ static void adsp_loader_unload(struct platform_device *pdev)
 
 	if (priv->pil_h) {
 		rproc_shutdown(priv->pil_h);
-		priv->pil_h = NULL;
 	}
 }
 

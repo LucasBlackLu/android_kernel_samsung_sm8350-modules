@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/module.h>
@@ -86,8 +86,6 @@ static const struct snd_kcontrol_new name##_mux = \
 #define RX_MACRO_MOD_GAIN (RX_MACRO_GAIN_VAL_UNITY + 6)
 
 #define COMP_MAX_COEFF 25
-#define IIR_MIX_CFG_MAX 4
-#define IIR_MIX_CFG_OFFSET 10
 
 struct wcd_imped_val {
 	u32 imped_val;
@@ -380,12 +378,12 @@ static int rx_macro_hw_params(struct snd_pcm_substream *substream,
 			       struct snd_soc_dai *dai);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
 static int rx_macro_get_channel_map( const struct snd_soc_dai *dai,
-				unsigned int *tx_num, unsigned int *tx_slot,
-				unsigned int *rx_num, unsigned int *rx_slot);
+                                unsigned int *tx_num, unsigned int *tx_slot,
+                                unsigned int *rx_num, unsigned int *rx_slot);
 #else
 static int rx_macro_get_channel_map( struct snd_soc_dai *dai,
-				unsigned int *tx_num, unsigned int *tx_slot,
-				unsigned int *rx_num, unsigned int *rx_slot);
+                                unsigned int *tx_num, unsigned int *tx_slot,
+                                unsigned int *rx_num, unsigned int *rx_slot);
 #endif
 static int rx_macro_mute_stream(struct snd_soc_dai *dai, int mute, int stream);
 static int rx_macro_int_dem_inp_mux_put(struct snd_kcontrol *kcontrol,
@@ -473,7 +471,6 @@ struct rx_macro_priv {
 	struct device_node *rx_swr_gpio_p;
 	struct snd_soc_component *component;
 	unsigned long active_ch_mask[RX_MACRO_MAX_DAIS];
-	unsigned long active_ch_cnt[RX_MACRO_MAX_DAIS];
 	u16 bit_width[RX_MACRO_MAX_DAIS];
 	char __iomem *rx_io_base;
 	char __iomem *rx_mclk_mode_muxsel;
@@ -513,7 +510,6 @@ static const char * const rx_sidetone_mix_text[] = {
 
 static const char * const iir_inp_mux_text[] = {
 	"ZERO", "DEC0", "DEC1", "DEC2", "DEC3",
-	"DUMMY_1", "DUMMY_2", "DUMMY_3", "DUMMY_4", "DUMMY_5",
 	"RX0", "RX1", "RX2", "RX3", "RX4", "RX5"
 };
 
@@ -953,9 +949,8 @@ static int rx_macro_set_prim_interpolator_rate(struct snd_soc_dai *dai,
 					    u32 sample_rate)
 {
 	u8 int_1_mix1_inp = 0;
-	u32 j = 0, k = 0, port = 0;
-	u16 int_mux_cfg0 = 0, int_mux_cfg1 = 0, iir_mux_cfg = 0;
-	u32 iir_mux_cfg_val = 0;
+	u32 j = 0, port = 0;
+	u16 int_mux_cfg0 = 0, int_mux_cfg1 = 0;
 	u16 int_fs_reg = 0;
 	u8 int_mux_cfg0_val = 0, int_mux_cfg1_val = 0;
 	u8 inp0_sel = 0, inp1_sel = 0, inp2_sel = 0;
@@ -1006,58 +1001,6 @@ static int rx_macro_set_prim_interpolator_rate(struct snd_soc_dai *dai,
 				snd_soc_component_update_bits(component,
 						int_fs_reg,
 						0x0F, rate_reg_val);
-			} else if ((inp0_sel == INTn_1_INP_SEL_IIR0) ||
-				  (inp1_sel == INTn_1_INP_SEL_IIR0) ||
-				  (inp2_sel == INTn_1_INP_SEL_IIR0)) {
-				for (k = 0; k < IIR_MIX_CFG_MAX; k++) {
-					iir_mux_cfg =
-					BOLERO_CDC_RX_IIR_INP_MUX_IIR0_MIX_CFG0
-					+ 4 * k;
-					iir_mux_cfg_val =
-					snd_soc_component_read(component,
-						iir_mux_cfg) & 0x1F;
-
-					if (iir_mux_cfg_val == int_1_mix1_inp
-					    + IIR_MIX_CFG_OFFSET){
-						int_fs_reg =
-						BOLERO_CDC_RX_RX0_RX_PATH_CTL +
-						0x80 * j;
-						pr_debug("%s: AIF_PB DAI(%d) connected to INT%u_1 via IIR0\n",
-							 __func__, dai->id, j);
-						pr_debug("%s: set INT%u_1 sample rate to %u\n",
-							 __func__, j, sample_rate);
-						/* sample_rate is in Hz */
-						snd_soc_component_update_bits(component,
-							int_fs_reg,
-							0x0F, rate_reg_val);
-					}
-				}
-			} else if ((inp0_sel == INTn_1_INP_SEL_IIR1) ||
-				  (inp1_sel == INTn_1_INP_SEL_IIR1) ||
-				   (inp2_sel == INTn_1_INP_SEL_IIR1)) {
-				for (k = 0; k < IIR_MIX_CFG_MAX; k++) {
-					iir_mux_cfg =
-					BOLERO_CDC_RX_IIR_INP_MUX_IIR1_MIX_CFG0
-					+ 4 * k;
-					iir_mux_cfg_val =
-					snd_soc_component_read(
-					component, iir_mux_cfg) & 0x1F;
-
-					if (iir_mux_cfg_val == int_1_mix1_inp
-					    + IIR_MIX_CFG_OFFSET){
-						int_fs_reg =
-						BOLERO_CDC_RX_RX0_RX_PATH_CTL +
-						0x80 * j;
-						pr_debug("%s: AIF_PB DAI(%d) connected to INT%u_1 via IIR1\n",
-							 __func__, dai->id, j);
-						pr_debug("%s: set INT%u_1 sample rate to %u\n",
-							 __func__, j, sample_rate);
-						/* sample_rate is in Hz */
-						snd_soc_component_update_bits(
-							component, int_fs_reg,
-							0x0F, rate_reg_val);
-			    		}
-				}
 			}
 			int_mux_cfg0 += 8;
 		}
@@ -1435,8 +1378,6 @@ static int rx_macro_mclk_enable(struct rx_macro_priv *rx_priv,
 		}
 	}
 exit:
-	dev_dbg(rx_priv->dev, "%s: mclk_enable = %u, dapm = %d clk_users= %d\n",
-		__func__, mclk_enable, dapm, rx_priv->rx_mclk_users);
 	mutex_unlock(&rx_priv->mclk_lock);
 	return ret;
 }
@@ -2299,11 +2240,7 @@ static int rx_macro_mux_put(struct snd_kcontrol *kcontrol,
 
 	switch (rx_port_value) {
 	case 0:
-		if (rx_priv->active_ch_cnt[aif_rst]) {
-			clear_bit(widget->shift,
-				&rx_priv->active_ch_mask[aif_rst]);
-			rx_priv->active_ch_cnt[aif_rst]--;
-		}
+		clear_bit(widget->shift, &rx_priv->active_ch_mask[aif_rst]);
 		break;
 	case 1:
 	case 2:
@@ -2311,7 +2248,6 @@ static int rx_macro_mux_put(struct snd_kcontrol *kcontrol,
 	case 4:
 		set_bit(widget->shift,
 			&rx_priv->active_ch_mask[rx_port_value]);
-		rx_priv->active_ch_cnt[rx_port_value]++;
 		break;
 	default:
 		dev_err(component->dev,
@@ -4332,7 +4268,6 @@ static int rx_macro_probe(struct platform_device *pdev)
 	pm_suspend_ignore_children(&pdev->dev, true);
 	pm_runtime_enable(&pdev->dev);
 	schedule_work(&rx_priv->rx_macro_add_child_devices_work);
-
 	return 0;
 
 err_reg_macro:
@@ -4353,9 +4288,9 @@ static int rx_macro_remove(struct platform_device *pdev)
 
 	rx_priv = dev_get_drvdata(&pdev->dev);
 
-	if (!rx_priv){
-		rc = -EINVAL;
-		goto exit;
+	if (!rx_priv) {
+                rc = -EINVAL;
+                goto exit;
         }
 
 	for (count = 0; count < rx_priv->child_count &&
@@ -4370,10 +4305,11 @@ static int rx_macro_remove(struct platform_device *pdev)
 	kfree(rx_priv->swr_ctrl_data);
 exit:
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-	return;
+        return;
 #else
-	return rc;
+        return rc;
 #endif
+
 }
 
 static const struct of_device_id rx_macro_dt_match[] = {

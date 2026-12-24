@@ -1,14 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2014-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/clk.h>
@@ -22,8 +14,6 @@
 #include <linux/input.h>
 #include <linux/of_device.h>
 #include <linux/pm_qos.h>
-#include <linux/version.h>
-#include <linux/bootmarker_kernel.h>
 #include <sound/core.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
@@ -32,6 +22,8 @@
 #include <sound/info.h>
 #include <dsp/audio_notifier.h>
 #include "msm_dailink.h"
+#include <soc/qcom/boot_stats.h>
+#include "msm_common.h"
 
 
 #define DRV_NAME "spf-asoc-snd"
@@ -66,6 +58,17 @@
 #define ADSP_STATE_READY_TIMEOUT_MS 3000
 #define MSM_LL_QOS_VALUE 300 /* time in us to ensure LPM doesn't go in C3/C4 */
 #define MSM_HIFI_ON 1
+#define DIR_SZ 10
+
+struct snd_card_pdata {
+	struct kobject snd_card_kobj;
+	int card_status;
+	} *snd_card_pdata;
+
+static struct attribute card_state_attr = {
+	.name = "card_state",
+	.mode = 0666,
+};
 
 enum {
 	SLIM_RX_0 = 0,
@@ -218,112 +221,7 @@ static const struct snd_soc_dapm_widget msm_dapm_widgets[] = {
 	SND_SOC_DAPM_MIC("Digital Mic7", NULL),
 };
 
-/* Digital audio interface glue - connects codec <---> CPU */
-static struct snd_soc_dai_link msm_common_dai_links[] = {
-	/* BackEnd DAI Links */
-	{
-		.name = "LPASS_BE_AUXPCM_RX_DUMMY",
-		.stream_name = "AUXPCM-LPAIF-RX-PRIMARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(lpass_be_auxpcm_rx_dummy),
-	},
-	{
-		.name = "LPASS_BE_AUXPCM_TX_DUMMY",
-		.stream_name = "AUXPCM-LPAIF-TX-PRIMARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(lpass_be_auxpcm_tx_dummy),
-	},
-	{
-		.name = "SEC_TDM_RX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-RX-SECONDARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(secondary_tdm_rx_0_dummy),
-	},
-	{
-		.name = "SEC_TDM_TX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-TX-SECONDARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(secondary_tdm_tx_0_dummy),
-	},
-	{
-		.name = "TERT_TDM_RX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-RX-TERTIARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-				SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(tert_tdm_rx_0_dummy),
-	},
-	{
-		.name = "TERT_TDM_TX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-TX-TERTIARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(tert_tdm_tx_0_dummy),
-	},
-	{
-		.name = "QUAT_TDM_RX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-RX-QUATERNARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(quat_tdm_rx_0_dummy),
-	},
-	{
-		.name = "QUAT_TDM_TX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-TX-QUATERNARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(quat_tdm_tx_0_dummy),
-	},
-	{
-		.name = "QUIN_TDM_RX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-RX-QUINARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(quin_tdm_rx_0_dummy),
-	},
-	{
-		.name = "QUIN_TDM_TX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-TX-QUINARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(quin_tdm_tx_0_dummy),
-	},
-};
-
-static struct snd_soc_dai_link msm_gvm8295_dai_links[] = {
+static struct snd_soc_dai_link msm_gvm_auto_dai_links[] = {
 	/* BackEnd DAI Links */
 	{
 	.name = "PRI_TDM_RX_0_DUMMY",
@@ -466,9 +364,29 @@ static struct snd_soc_dai_link msm_gvm8295_dai_links[] = {
 	SND_SOC_DAILINK_REG(sep_tdm_tx_0_dummy),
 	},
 	{
+	.name = "OCT_TDM_RX_0_DUMMY",
+	.stream_name = "TDM-LPAIF_WSA2-RX-PRIMARY",
+	.dpcm_playback = 1,
+	.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+	.ignore_suspend = 1,
+	.ignore_pmdown_time = 1,
+	SND_SOC_DAILINK_REG(oct_tdm_rx_0_dummy),
+	},
+	{
+	.name = "OCT_TDM_TX_0_DUMMY",
+	.stream_name = "TDM-LPAIF_WSA2-TX-PRIMARY",
+	.dpcm_capture = 1,
+	.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+	.ignore_suspend = 1,
+	.ignore_pmdown_time = 1,
+	SND_SOC_DAILINK_REG(oct_tdm_tx_0_dummy),
+	},
+	{
 	.name = "HS_IF0_TDM_RX_0_DUMMY",
 	.stream_name = "TDM-LPAIF_SDR-RX-PRIMARY",
-	.dpcm_capture = 1,
+	.dpcm_playback = 1,
 	.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 				SND_SOC_DPCM_TRIGGER_POST},
 	.ignore_suspend = 1,
@@ -488,7 +406,7 @@ static struct snd_soc_dai_link msm_gvm8295_dai_links[] = {
 	{
 	.name = "HS_IF1_TDM_RX_0_DUMMY",
 	.stream_name = "TDM-LPAIF_SDR-RX-SECONDARY",
-	.dpcm_capture = 1,
+	.dpcm_playback = 1,
 	.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 				SND_SOC_DPCM_TRIGGER_POST},
 	.ignore_suspend = 1,
@@ -508,7 +426,7 @@ static struct snd_soc_dai_link msm_gvm8295_dai_links[] = {
 	{
 	.name = "HS_IF2_TDM_RX_0_DUMMY",
 	.stream_name = "TDM-LPAIF_SDR-RX-TERTIARY",
-	.dpcm_capture = 1,
+	.dpcm_playback = 1,
 	.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 				SND_SOC_DPCM_TRIGGER_POST},
 	.ignore_suspend = 1,
@@ -525,123 +443,130 @@ static struct snd_soc_dai_link msm_gvm8295_dai_links[] = {
 	.ignore_pmdown_time = 1,
 	SND_SOC_DAILINK_REG(hs_if2_tdm_tx_0_dummy),
 	},
-};
-
-static struct snd_soc_dai_link msm_talos_dai_links[] = {
-	/* BackEnd DAI Links */
 	{
-		.name = "LPASS_BE_AUXPCM_RX_DUMMY",
-		.stream_name = "AUXPCM-LPAIF-RX-PRIMARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(lpass_be_auxpcm_rx_dummy),
-	},
-		{
-		.name = "LPASS_BE_AUXPCM_TX_DUMMY",
-		.stream_name = "AUXPCM-LPAIF-TX-PRIMARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(lpass_be_auxpcm_tx_dummy),
+	.name = "HS_IF3_TDM_RX_0",
+	.stream_name = "TDM-LPAIF_SDR-RX-QUATERNARY",
+	.dpcm_playback = 1,
+	.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+	.ignore_suspend = 1,
+	.ignore_pmdown_time = 1,
+	SND_SOC_DAILINK_REG(hs_if3_tdm_rx_0_dummy),
 	},
 	{
-		.name = "SEC_TDM_RX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-RX-SECONDARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(secondary_tdm_rx_0_dummy),
+	.name = "HS_IF3_TDM_TX_0",
+	.stream_name = "TDM-LPAIF_SDR-TX-QUATERNARY",
+	.dpcm_capture = 1,
+	.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+	.ignore_suspend = 1,
+	.ignore_pmdown_time = 1,
+	SND_SOC_DAILINK_REG(hs_if3_tdm_tx_0_dummy),
 	},
 	{
-		.name = "SEC_TDM_TX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-TX-SECONDARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(secondary_tdm_tx_0_dummy),
+	.name = "HS_IF4_TDM_RX_0",
+	.stream_name = "TDM-LPAIF_SDR-RX-QUINARY",
+	.dpcm_playback = 1,
+	.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+	.ignore_suspend = 1,
+	.ignore_pmdown_time = 1,
+	SND_SOC_DAILINK_REG(hs_if4_tdm_rx_0_dummy),
 	},
 	{
-		.name = "TERT_TDM_RX_0_DUMMY",
-		.stream_name = "TDM-LPAIF_WSA-RX-PRIMARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(tert_tdm_rx_0_dummy),
-	},
-	{
-		.name = "TERT_TDM_TX_0_DUMMY",
-		.stream_name = "TDM-LPAIF_WSA-TX-PRIMARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(tert_tdm_tx_0_dummy),
-	},
-	{
-		.name = "QUAT_TDM_RX_0_DUMMY",
-		.stream_name = "TDM-LPAIF_RXTX-RX-PRIMARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(quat_tdm_rx_0_dummy),
-	},
-	{
-		.name = "QUAT_TDM_TX_0_DUMMY",
-		.stream_name = "TDM-LPAIF_RXTX-TX-PRIMARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(quat_tdm_tx_0_dummy),
-	},
-	{
-		.name = "QUIN_TDM_RX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-RX-TERTIARY",
-		.dpcm_playback = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(quin_tdm_rx_0_dummy),
-	},
-	{
-		.name = "QUIN_TDM_TX_0_DUMMY",
-		.stream_name = "TDM-LPAIF-TX-TERTIARY",
-		.dpcm_capture = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-					SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(quin_tdm_tx_0_dummy),
+	.name = "HS_IF4_TDM_TX_0",
+	.stream_name = "TDM-LPAIF_SDR-TX-QUINARY",
+	.dpcm_capture = 1,
+	.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+	.ignore_suspend = 1,
+	.ignore_pmdown_time = 1,
+	SND_SOC_DAILINK_REG(hs_if4_tdm_tx_0_dummy),
 	},
 };
 
-struct snd_soc_card snd_soc_card_auto_hana_dummy_msm = {
-	.name = "gvmauto-8155-snd-card",
+int snd_card_notify_user(snd_card_status_t card_status)
+{
+	snd_card_pdata->card_status = card_status;
+	sysfs_notify(&snd_card_pdata->snd_card_kobj, NULL, "card_state");
+	return 0;
+}
+
+int snd_card_set_card_status(snd_card_status_t card_status)
+{
+	snd_card_pdata->card_status = card_status;
+	return 0;
+}
+
+static ssize_t snd_card_sysfs_show(struct kobject *kobj,
+		struct attribute *attr, char *buf)
+{
+	/* Max length of buf is PAGE_SIZE */
+	return sysfs_emit(buf, "%d\n", snd_card_pdata->card_status);
+}
+
+static ssize_t snd_card_sysfs_store(struct kobject *kobj,
+		struct attribute *attr, const char *buf, size_t count)
+{
+	int result;
+
+	result = kstrtoint (buf, 0, &snd_card_pdata->card_status);
+	if (result)
+		pr_err("%s: Failed to read buf result=%d\n", __func__, result);
+
+	sysfs_notify(kobj, NULL, "card_state");
+	return 0;
+}
+
+static const struct sysfs_ops snd_card_sysfs_ops = {
+	.show = snd_card_sysfs_show,
+	.store = snd_card_sysfs_store,
 };
 
-struct snd_soc_card snd_soc_card_auto_talos_dummy_msm = {
-	.name = "gvmauto-6155-snd-card",
+static void snd_card_sysfs_release(struct kobject *kobj)
+{
+	kfree(snd_card_pdata); /* Free the memory */
+}
+
+static struct kobj_type snd_card_ktype = {
+	.release = snd_card_sysfs_release,
+	.sysfs_ops = &snd_card_sysfs_ops,
 };
 
-struct snd_soc_card snd_soc_card_auto_makena_dummy_msm = {
-	.name = "gvmauto-8295-snd-card",
-};
+int snd_card_sysfs_init(void)
+{
+	int ret = 0;
+	char dir[DIR_SZ] = "snd_card";
+
+	snd_card_pdata = kcalloc(1, sizeof(struct snd_card_pdata), GFP_KERNEL);
+	if (!snd_card_pdata)
+		return -ENOMEM;
+
+	/* kernel_kobj is the kobject of /sys/kernel/ */
+	ret = kobject_init_and_add(&snd_card_pdata->snd_card_kobj, &snd_card_ktype,
+		kernel_kobj, dir);
+
+	if (ret < 0) {
+		pr_err("%s: Failed to init and add kobject %s, err = %d\n",
+			__func__, dir, ret);
+		goto fail;
+	}
+
+	ret = sysfs_create_file(&snd_card_pdata->snd_card_kobj, &card_state_attr);
+	if (ret < 0) {
+		pr_err("%s: Failed to add snd_card sysfs entry to %s\n",
+			__func__, dir);
+		goto fail;
+	}
+
+	return ret;
+
+fail:
+	kobject_put(&snd_card_pdata->snd_card_kobj);
+	return ret;
+}
+
+struct snd_soc_card snd_soc_card_gvm_auto_dummy_msm;
 
 static int msm_populate_dai_link_component_of_node(
 					struct snd_soc_card *card)
@@ -659,33 +584,6 @@ static int msm_populate_dai_link_component_of_node(
 	for (i = 0; i < card->num_links; i++) {
 		if (dai_link[i].platforms->of_node && dai_link[i].cpus->of_node)
 			continue;
-
-		/* populate platform_of_node for snd card dai links Skip this part for dummy snd card*/
-		if(0) {
-			if (dai_link[i].platforms->name &&
-				!dai_link[i].platforms->of_node) {
-			index = of_property_match_string(cdev->of_node,
-						"asoc-platform-names",
-						dai_link[i].platforms->name);
-			if (index < 0) {
-				pr_err("%s: No match found for platform name: %s\n index: %i cdev_of_node: %s",
-					__func__, dai_link[i].platforms->name, index, cdev->of_node);
-				ret = index;
-				goto err;
-			}
-			np = of_parse_phandle(cdev->of_node, "asoc-platform",
-					      index);
-			if (!np) {
-				pr_err("%s: retrieving phandle for platform %s, index %d failed\n",
-					__func__, dai_link[i].platforms->name,
-					index);
-				ret = -ENODEV;
-				goto err;
-			}
-			dai_link[i].platforms->of_node = np;
-			dai_link[i].platforms->name = NULL;
-			}
-		}
 
 		/* populate cpu_of_node for snd card dai links */
 		if (dai_link[i].cpus->dai_name && !dai_link[i].cpus->of_node) {
@@ -727,7 +625,7 @@ static int msm_populate_dai_link_component_of_node(
 						      index);
 				if (!np) {
 					pr_err("%s: retrieving phandle for codec %s failed\n",
-					        __func__, dai_link[i].codecs[j].name);
+						__func__, dai_link[i].codecs[j].name);
 					ret = -ENODEV;
 					goto err;
 				}
@@ -750,21 +648,11 @@ static const struct of_device_id gvm_asoc_machine_of_match[]  = {
 		.data = "adp_star_codec"},
 	{},
 };
-static struct snd_soc_dai_link msm_auto_dai_links[
-			 ARRAY_SIZE(msm_common_dai_links)];
-
-static struct snd_soc_dai_link msm_auto_talos_dai_links[
-			 ARRAY_SIZE(msm_talos_dai_links)];
-
-static struct snd_soc_dai_link msm_auto_gvm8295_dai_links[
-			 ARRAY_SIZE(msm_gvm8295_dai_links)];
 
 static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 {
 	struct snd_soc_card *card = NULL;
-	struct snd_soc_dai_link *dailink;
-	int total_links;
-	const struct of_device_id *match;
+	const struct of_device_id *match = NULL;
 
 	match = of_match_node(gvm_asoc_machine_of_match, dev->of_node);
 	if (!match) {
@@ -773,33 +661,11 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 		return NULL;
 	}
 
-	if (!strcmp(match->compatible, "qcom,8155-spf-asoc-snd-adp-star")) {
-		card = &snd_soc_card_auto_hana_dummy_msm;
-		total_links = ARRAY_SIZE(msm_common_dai_links);
-		memcpy(msm_auto_dai_links,
-			msm_common_dai_links,
-			sizeof(msm_common_dai_links));
+	card = &snd_soc_card_gvm_auto_dummy_msm;
 
-		dailink = msm_auto_dai_links;
-	} else if (!strcmp(match->compatible, "qcom,6155-spf-asoc-snd-adp-star")) {
-		card = &snd_soc_card_auto_talos_dummy_msm;
-		total_links = ARRAY_SIZE(msm_talos_dai_links);
-		memcpy(msm_auto_talos_dai_links,
-			msm_talos_dai_links,
-			sizeof(msm_talos_dai_links));
-		dailink = msm_auto_talos_dai_links;
-	} else if (!strcmp(match->compatible, "qcom,gvm-auto-spf-asoc-snd-adp-star")) {
-		card = &snd_soc_card_auto_makena_dummy_msm;
-		total_links = ARRAY_SIZE(msm_gvm8295_dai_links);
-		memcpy(msm_auto_gvm8295_dai_links,
-			msm_gvm8295_dai_links,
-			sizeof(msm_gvm8295_dai_links));
-		dailink = msm_auto_gvm8295_dai_links;
-	}
-
-	if (card) {
-		card->dai_link = dailink;
-		card->num_links = total_links;
+	if (!strcmp(match->compatible, "qcom,gvm-auto-spf-asoc-snd-adp-star")) {
+		card->dai_link = msm_gvm_auto_dai_links;
+		card->num_links = ARRAY_SIZE(msm_gvm_auto_dai_links);
 	}
 
 	return card;
@@ -832,18 +698,12 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	struct msm_asoc_mach_data *pdata;
 	int ret;
 
-#if (IS_ENABLED(CONFIG_BOOTMARKER_PROXY))
-	bootmarker_place_marker("M - DRIVER Audio Init");
-#else
-	dev_err(&pdev->dev, "M - DRIVER Audio Init\n");
-#endif
+	pr_debug("%s: DRIVER Audio Init\n",  __func__);
 
 	if (!pdev->dev.of_node) {
 		dev_err(&pdev->dev, "No platform supplied from device tree\n");
 		return -EINVAL;
 	}
-
-	dev_err(&pdev->dev, "%s", __func__);
 
 	pdata = devm_kzalloc(&pdev->dev,
 			sizeof(struct msm_asoc_mach_data), GFP_KERNEL);
@@ -854,7 +714,7 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	if (!card) {
 		dev_err(&pdev->dev, "%s: Card uninitialized\n", __func__);
 		ret = -EINVAL;
-		goto err;
+		return ret;
 	}
 	card->dev = &pdev->dev;
 	platform_set_drvdata(pdev, card);
@@ -864,13 +724,13 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	if (ret) {
 		dev_err(&pdev->dev, "parse card name failed, err:%d\n",
 			ret);
-		goto err;
+		return ret;
 	}
 
 	ret = msm_populate_dai_link_component_of_node(card);
 	if (ret) {
 		ret = -EPROBE_DEFER;
-		goto err;
+		return ret;
 	}
 
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
@@ -878,41 +738,45 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	if (ret == -EPROBE_DEFER) {
 		if (codec_reg_done)
 			ret = -EINVAL;
-		goto err;
+		return ret;
 	} else if (ret) {
 		dev_err(&pdev->dev, "snd_soc_register_card failed (%d)\n",
 			ret);
 		pr_err("snd_soc_register_card failed (%d)\n",
 			ret);
-		goto err;
+		return ret;
 	}
 	dev_info(&pdev->dev, "Sound card %s registered\n", card->name);
 	pr_err("Sound card %s registered\n", card->name);
 
-#if (IS_ENABLED(CONFIG_BOOTMARKER_PROXY))
-	bootmarker_place_marker("M - DRIVER Audio Ready");
-#else
-	dev_err(&pdev->dev, "M - DRIVER Audio Ready\n");
-#endif
+	pr_debug("%s: DRIVER Audio Ready\n", __func__);
 
 	spdev = pdev;
 
+	ret = snd_card_sysfs_init();
+	if (ret)
+		pr_err("snd_card_sysfs_init fail, ret=%d\n", ret);
+
+	ret = snd_card_set_card_status(SND_CARD_STATUS_ONLINE);
+	if (ret)
+		pr_err("snd_card_set_card_status fail, ret=%d\n", ret);
+
 	return 0;
-err:
-	devm_kfree(&pdev->dev, pdata);
-	return ret;
 }
 
 static int msm_asoc_machine_remove(struct platform_device *pdev)
 {
-
+	/* kobject_put decrease the kref count, once the count reaches 0.
+	 * Kobject core will automatically clean up the memory allocated by kobject.
+	 * The snd_card_sysfs_release release will help clean up memory allocated by us
+	 */
+	kobject_put(&snd_card_pdata->snd_card_kobj);
 	return 0;
 }
 
 static struct platform_driver gvm_asoc_machine_driver = {
 	.driver = {
 		.name = DRV_NAME,
-		.owner = THIS_MODULE,
 		.pm = &snd_soc_pm_ops,
 		.of_match_table = gvm_asoc_machine_of_match,
 	},
@@ -922,13 +786,11 @@ static struct platform_driver gvm_asoc_machine_driver = {
 
 int __init gvm_auto_spf_init(void)
 {
-	pr_debug("%s\n", __func__);
 	return platform_driver_register(&gvm_asoc_machine_driver);
 }
 
 void gvm_auto_spf_exit(void)
 {
-	pr_debug("%s\n", __func__);
 	platform_driver_unregister(&gvm_asoc_machine_driver);
 }
 
@@ -936,6 +798,6 @@ module_init(gvm_auto_spf_init);
 module_exit(gvm_auto_spf_exit);
 
 MODULE_DESCRIPTION("ALSA SoC Machine Driver for SPF");
-MODULE_LICENSE("GPL v2");
+MODULE_LICENSE("GPL");
 MODULE_ALIAS("platform:" DRV_NAME);
 MODULE_DEVICE_TABLE(of, gvm_asoc_machine_of_match);

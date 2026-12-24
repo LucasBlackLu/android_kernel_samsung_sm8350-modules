@@ -4,12 +4,7 @@ DSP_PATH = "dsp"
 IPC_PATH = "ipc"
 SOC_PATH = "soc"
 ASOC_PATH = "asoc"
-DSP_CODECS_PATH = DSP_PATH + "/codecs"
 ASOC_CODECS_PATH = ASOC_PATH + "/codecs"
-ASOC_CODECS_WCD9330_PATH = ASOC_CODECS_PATH + "/wcd9330"
-ASOC_CODECS_WCD937X_PATH = ASOC_CODECS_PATH + "/wcd937x"
-ASOC_CODECS_WCD938X_PATH = ASOC_CODECS_PATH + "/wcd938x"
-ASOC_CODECS_WSA883X_PATH = ASOC_CODECS_PATH + "/wsa883x"
 ASOC_CODECS_LPASS_CDC_PATH = ASOC_CODECS_PATH + "/lpass-cdc"
 ASOC_CODECS_BOLERO_PATH = ASOC_CODECS_PATH + "/bolero"
 
@@ -23,19 +18,6 @@ audio_modules.register(
         "CONFIG_SND_SOC_MSM_QDSP6V2_INTF": [
             "msm-audio-event-notify.c",
             "q6_init.c",
-            "audio_calibration.c",
-            "audio_cal_utils.c",
-            "q6adm.c",
-            "q6afe.c",
-            "q6asm.c",
-            "q6audio-v2.c",
-            "q6voice.c",
-            "q6core.c",
-            "q6common.c",
-            "rtac.c",
-            "q6lsm.c",
-            "adsp_err.c",
-            "msm_audio_ion.c",
         ],
         "CONFIG_SND_SOC_MSM_QDSP6V2_VM": [
             "msm-audio-event-notify.c",
@@ -47,92 +29,35 @@ audio_modules.register(
         ],
         "CONFIG_XT_LOGGING": [
             "sp_params.c"
-        ],
+        ]
+    }
+)
+audio_modules.register(
+    name = "spf_core_dlkm",
+    path = DSP_PATH,
+    config_option = "CONFIG_SPF_CORE",
+    srcs = ["spf-core.c"],
+    conditional_srcs = {
         "CONFIG_DIGITAL_CDC_RSC_MGR": [
             "digital-cdc-rsc-mgr.c"
-        ],
-        "CONFIG_WCD9XXX_CODEC_CORE": [
-            "audio_slimslave.c"
         ]
     },
-    deps = [ ":%b_snd_event_dlkm",
-             ":%b_apr_dlkm",
-    ],
+    deps = [":%b_gpr_dlkm"],
 )
 
 audio_modules.register(
-    name = "platform_dlkm",
-    path = ASOC_PATH,
-    conditional_srcs = {
-         "CONFIG_SND_SOC_QDSP6V2": [
-            "msm-audio-effects-q6-v2.c",
-            "msm-compress-q6-v2.c",
-            "msm-dai-fe.c",
-            "msm-dai-q6-hdmi-v2.c",
-            "msm-dai-q6-v2.c",
-            "msm-dai-stub-v2.c",
-            "msm-lsm-client.c",
-            "msm-pcm-afe-v2.c",
-            "msm-pcm-dtmf-v2.c",
-            "msm-pcm-hostless.c",
-            "msm-pcm-loopback-v2.c",
-            "msm-pcm-q6-v2.c",
-            "msm-pcm-host-voice-v2.c",
-            "msm-pcm-q6-noirq.c",
-            "msm-pcm-routing-v2.c",
-            "msm-pcm-voice-v2.c",
-            "msm-pcm-voip-v2.c",
-            "platform_init.c",
-         ],
-         "CONFIG_QTI_PP": [
-            "msm-qti-pp-config.c",
-         ],
-    },
-    deps = [ ":%b_q6_dlkm",
-             ":%b_apr_dlkm",
-    ],
+    name = "q6codec_core_dlkm",
+    path = DSP_PATH,
+    config_option = "CONFIG_Q6CODEC_CORE",
+    srcs = ["q6codec-core.c"]
 )
-
 
 audio_modules.register(
-    name = "native_dlkm",
-    path = DSP_CODECS_PATH,
-    config_option = "CONFIG_MSM_QDSP6V2_CODECS",
-    srcs = [
-        "q6audio_v2.c",
-        "q6audio_v2_aio.c",
-        "audio_utils_aio.c",
-        "audio_utils.c",
-        "audio_native.c",
-        "aac_in.c",
-        "amrnb_in.c",
-        "amrwb_in.c",
-        "audio_aac.c",
-        "audio_alac.c",
-        "audio_amrnb.c",
-        "audio_amrwb.c",
-        "audio_amrwbplus.c",
-        "audio_ape.c",
-        "audio_evrc.c",
-        "audio_g711alaw.c",
-        "audio_g711mlaw.c",
-        "audio_hwacc_effects.c",
-        "audio_mp3.c",
-        "audio_multi_aac.c",
-        "audio_qcelp.c",
-        "audio_wma.c",
-        "audio_wmapro.c",
-        "evrc_in.c",
-        "g711alaw_in.c",
-        "g711mlaw_in.c",
-        "qcelp_in.c"
-    ],
-    deps = [":%b_q6_pdr_dlkm",
-            ":%b_q6_dlkm",
-            ":%b_platform_dlkm",
-    ],
+    name = "audpkt_ion_dlkm",
+    path = DSP_PATH,
+    config_option = "CONFIG_AUDIO_PKT_ION",
+    srcs = ["msm_audio_ion.c"]
 )
-
 audio_modules.register(
     name = "q6_notifier_dlkm",
     path = DSP_PATH,
@@ -144,45 +69,59 @@ audio_modules.register(
     deps = [":%b_q6_pdr_dlkm"],
 )
 audio_modules.register(
-    name = "apr_dlkm",
-    path = IPC_PATH,
-    conditional_srcs = {
-        "CONFIG_MSM_QDSP6_APRV2_RPMSG": [
-            "apr.c",
-            "apr_v2.c",
-            "apr_tal_rpmsg.c",
-        ],
-        "CONFIG_MSM_QDSP6_APRV3_RPMSG": [
-            "apr.c",
-            "apr_v3.c",
-            "apr_tal_rpmsg.c"
-        ],
-        "CONFIG_MSM_QDSP6_APRV2_VM": [
-            "apr_vm.c",
-            "apr_v2.c"
-        ]
-    },
-    deps = [":%b_q6_notifier_dlkm",
-            ":%b_snd_event_dlkm",
-    ],
+    name = "adsp_loader_dlkm",
+    path = DSP_PATH,
+    config_option = "CONFIG_MSM_ADSP_LOADER",
+    srcs = ["adsp-loader.c"],
+    deps = [":%b_spf_core_dlkm"],
 )
-
+audio_modules.register(
+    name = "audio_prm_dlkm",
+    path = DSP_PATH,
+    config_option = "CONFIG_AUDIO_PRM",
+    srcs = ["audio_prm.c"],
+    deps = [":%b_spf_core_dlkm",
+            ":%b_gpr_dlkm",
+            ":%b_q6_notifier_dlkm",
+	   ],
+)
 audio_modules.register(
     name = "q6_pdr_dlkm",
     path = DSP_PATH,
     config_option = "CONFIG_MSM_QDSP6_PDR",
     srcs = ["audio_pdr.c"]
 )
-
+# >>>> IPC MODULES <<<<
 audio_modules.register(
-    name = "adsp_loader_dlkm",
-    path = DSP_PATH,
-    config_option = "CONFIG_MSM_ADSP_LOADER",
-    srcs = ["adsp-loader.c"],
-    deps = [":%b_apr_dlkm"],
+    name = "gpr_dlkm",
+    path = IPC_PATH,
+    config_option = "CONFIG_MSM_QDSP6_GPR_RPMSG",
+    srcs = ["gpr-lite.c"],
+    deps = [":%b_q6_notifier_dlkm",
+            ":%b_snd_event_dlkm",
+	   ],
 )
-
+audio_modules.register(
+    name = "audio_pkt_dlkm",
+    path = IPC_PATH,
+    config_option = "CONFIG_AUDIO_PKT",
+    srcs = ["audio-pkt.c"],
+    deps = [":%b_spf_core_dlkm",
+            ":%b_gpr_dlkm",
+            ":%b_audpkt_ion_dlkm",
+	   ],
+)
 # >>>> SOC MODULES <<<<
+audio_modules.register(
+    name = "pinctrl_lpi_dlkm",
+    path = SOC_PATH,
+    config_option = "CONFIG_PINCTRL_LPI",
+    srcs = ["pinctrl-lpi.c"],
+    deps = [":%b_spf_core_dlkm",
+            ":%b_q6_notifier_dlkm",
+            ":%b_snd_event_dlkm",
+	   ],
+)
 audio_modules.register(
     name = "swr_dlkm",
     path = SOC_PATH,
@@ -203,9 +142,11 @@ audio_modules.register(
             "swr-mstr-ctrl.c"
         ]
     },
-    deps = [":%b_swr_dlkm",
-            ":%b_q6_dlkm",
-    ],
+    deps = [":%b_spf_core_dlkm",
+            ":%b_q6_notifier_dlkm",
+            ":%b_snd_event_dlkm",
+            ":%b_swr_dlkm",
+	   ],
 )
 audio_modules.register(
     name = "snd_event_dlkm",
@@ -214,46 +155,100 @@ audio_modules.register(
     srcs = ["snd_event.c"]
 )
 
-# >>>> SOC MODULES <<<<
-audio_modules.register(
-    name = "pinctrl_wcd_dlkm",
-    path = SOC_PATH,
-    config_option = "CONFIG_PINCTRL_WCD",
-    srcs = ["pinctrl-wcd.c"]
-)
-
-audio_modules.register(
-    name = "pinctrl_lpi_dlkm",
-    path = SOC_PATH,
-    config_option = "CONFIG_PINCTRL_LPI",
-    srcs = ["pinctrl-lpi.c"],
-    deps = [":%b_q6_notifier_dlkm",
-            ":%b_snd_event_dlkm",
-            ":%b_q6_dlkm",  
-    ],
-)
-
 # >>>> ASOC MODULES <<<<
 audio_modules.register(
-    name = "machine_dlkm",
+    name = "machine_lahaina_dlkm",
     path = ASOC_PATH,
     srcs = [
-        "msm-common.c",
+        "msm_common.c",
     ],
     conditional_srcs = {
         "CONFIG_SND_SOC_LAHAINA": [
             "lahaina.c"
         ],
     },
-    deps = [":%b_wcd938x_dlkm",
+    deps = [":%b_spf_core_dlkm",
+            ":%b_audio_prm_dlkm",
+            ":%b_wcd938x_dlkm",
             ":%b_wcd_core_dlkm",
             ":%b_wsa883x_dlkm",
-            ":%b_wcd937x_dlkm",
+            ":%b_wcd937x_dlkm",		
             ":%b_snd_event_dlkm",
             ":%b_bolero_cdc_dlkm",
-            ":%b_platform_dlkm",
-            ":%b_q6_dlkm",
     ],
+)
+audio_modules.register(
+    name = "machine_dlkm",
+    path = ASOC_PATH,
+    srcs = [
+        "msm_common.c",
+    ],
+    conditional_srcs = {
+        "CONFIG_SND_SOC_SM8150": [
+            "sm8150.c",
+            "machine_815x_init.c"
+        ],
+        "CONFIG_SND_SOC_SM6150": [
+            "sm6150.c",
+            "machine_615x_init.c"
+        ],
+        "CONFIG_SND_SOC_SA6155": [
+            "sa6155.c"
+        ],
+        "CONFIG_SND_SOC_QCS405": [
+            "qcs405.c"
+        ],
+        "CONFIG_SND_SOC_KONA": [
+            "kona.c"
+        ],
+        "CONFIG_SND_SOC_WAIPIO": [
+            "waipio.c"
+        ],
+        "CONFIG_SND_SOC_KALAMA": [
+            "kalama.c"
+        ],
+        "CONFIG_SND_SOC_PINEAPPLE": [
+            "pineapple.c"
+        ],
+        "CONFIG_SND_SOC_HOLI": [
+            "holi.c"
+        ],
+        "CONFIG_SND_SOC_LITO": [
+            "kona.c"
+        ],
+        "CONFIG_SND_SOC_BENGAL": [
+            "bengal.c"
+        ],
+        "CONFIG_SND_SOC_SA8155": [
+            "sa8155.c"
+        ],
+        "CONFIG_SND_SOC_SDX": [
+            "sdx-target.c"
+        ],
+        "CONFIG_SND_SOC_TUNA": [
+            "sun.c"
+        ],
+        "CONFIG_SND_SOC_SUN": [
+            "sun.c"
+        ],
+	"CONFIG_SND_SOC_VIENNA": [
+            "vienna.c"
+        ],
+        "CONFIG_SND_SOC_CANOE": [
+            "audio_machine.c"
+        ]
+    },
+
+    deps = [":%b_spf_core_dlkm",
+            ":%b_audio_prm_dlkm",
+            ":%b_wcd_core_dlkm",
+            ":%b_lpass_cdc_dlkm",
+            ":%b_wcd939x_dlkm",
+            ":%b_lpass_cdc_rx_macro_dlkm",
+            ":%b_wsa883x_dlkm",
+            ":%b_wsa884x_dlkm",
+            ":%b_snd_event_dlkm",
+           ],
 )
 # >>>> ASOC/CODEC MODULES <<<<
 audio_modules.register(
@@ -273,8 +268,6 @@ audio_modules.register(
             "msm-cdc-supply.c",
             "wcd934x/wcd934x-regmap.c",
             "wcd934x/wcd934x-tables.c",
-            "wcd9330/wcd9330-regmap.c",
-            "wcd9330/wcd9330-tables.c",
         ],
         "CONFIG_WCD9XXX_CODEC_CORE_V2": [
             "wcd9xxx-core-init.c",
@@ -286,7 +279,6 @@ audio_modules.register(
         ]
     }
 )
-
 audio_modules.register(
     name = "mbhc_dlkm",
     path = ASOC_CODECS_PATH,
@@ -301,6 +293,27 @@ audio_modules.register(
             "wcd-mbhc-legacy.c"
         ]
     },
+)
+audio_modules.register(
+    name = "swr_dmic_dlkm",
+    path = ASOC_CODECS_PATH,
+    config_option = "CONFIG_SND_SOC_SWR_DMIC",
+    srcs = ["swr-dmic.c"],
+    deps = [":%b_wcd939x_dlkm",
+            ":%b_swr_dlkm",
+	   ],
+
+)
+# >>>> SWR-DMIC LEGACY WCD938X <<<<
+audio_modules.register(
+    name = "swr_dmic_legacy_dlkm",
+    path = ASOC_CODECS_PATH,
+    config_option = "CONFIG_SND_SOC_SWR_DMIC",
+    srcs = ["swr-dmic.c"],
+    deps = [":%b_wcd938x_dlkm",
+            ":%b_swr_dlkm",
+	   ],
+
 )
 audio_modules.register(
     name = "wcd9xxx_dlkm",
@@ -324,8 +337,7 @@ audio_modules.register(
             ]
         }
     },
-    deps = [":%b_q6_dlkm",            
-    ],
+    deps = [":%b_audio_prm_dlkm"],
 )
 audio_modules.register(
     name = "swr_haptics_dlkm",
@@ -345,27 +357,84 @@ audio_modules.register(
     path = ASOC_CODECS_PATH,
     config_option = "CONFIG_SND_SOC_MSM_HDMI_CODEC_RX",
     srcs = ["msm_hdmi_codec_rx.c"],
-    deps = ["//vendor/qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display",
-            "//vendor/qcom/opensource/mm-drivers/msm_ext_display:msm_ext_display_headers",
-           ],
+    deps = ["//qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display",
+            "//qcom/opensource/mm-drivers/msm_ext_display:msm_ext_display_headers",
+	   ],
 )
-
 audio_modules.register(
-    name = "wcd9330_dlkm",
-    path = ASOC_CODECS_WCD9330_PATH,
-    config_option = "CONFIG_SND_SOC_WCD9330",
-    srcs = ["wcd9330.c"]
-)
-# >>>> SWR-DMIC LEGACY WCD938X <<<<
-audio_modules.register(
-    name = "swr_dmic_legacy_dlkm",
+    name = "lpass_bt_swr_dlkm",
     path = ASOC_CODECS_PATH,
-    config_option = "CONFIG_SND_SOC_SWR_DMIC",
-    srcs = ["swr-dmic.c"],
-    deps = [":%b_wcd938x_dlkm",
-            ":%b_swr_dlkm",
-           ],
-
+    config_option = "CONFIG_LPASS_BT_SWR",
+    srcs = ["lpass-bt-swr.c"],
+    deps = [":%b_swr_ctrl_dlkm",
+            ":%b_spf_core_dlkm",
+            ":%b_wcd_core_dlkm",
+            ":%b_snd_event_dlkm",
+	   ],
+)
+# >>>> ASOC/CODECS/LPASS-CDC MODULES <<<<
+audio_modules.register(
+    name = "lpass_cdc_dlkm",
+    path = ASOC_CODECS_LPASS_CDC_PATH,
+    config_option = "CONFIG_SND_SOC_LPASS_CDC",
+    srcs = [
+        "lpass-cdc.c",
+        "lpass-cdc-comp.c",
+        "lpass-cdc-utils.c",
+        "lpass-cdc-regmap.c",
+        "lpass-cdc-tables.c",
+        "lpass-cdc-clk-rsc.c",
+    ],
+    deps = [":%b_spf_core_dlkm",
+            ":%b_snd_event_dlkm",
+	   ],
+)
+audio_modules.register(
+    name = "lpass_cdc_wsa_macro_dlkm",
+    path = ASOC_CODECS_LPASS_CDC_PATH,
+    config_option = "CONFIG_LPASS_CDC_WSA_MACRO",
+    srcs = ["lpass-cdc-wsa-macro.c"],
+    deps = [":%b_lpass_cdc_dlkm",
+            ":%b_swr_ctrl_dlkm",
+            ":%b_wcd_core_dlkm",
+	   ],
+)
+audio_modules.register(
+    name = "lpass_cdc_wsa2_macro_dlkm",
+    path = ASOC_CODECS_LPASS_CDC_PATH,
+    config_option = "CONFIG_LPASS_CDC_WSA2_MACRO",
+    srcs = ["lpass-cdc-wsa2-macro.c"],
+    deps = [":%b_lpass_cdc_dlkm",
+            ":%b_swr_ctrl_dlkm",
+            ":%b_wcd_core_dlkm",
+	   ],
+)
+audio_modules.register(
+    name = "lpass_cdc_va_macro_dlkm",
+    path = ASOC_CODECS_LPASS_CDC_PATH,
+    config_option = "CONFIG_LPASS_CDC_VA_MACRO",
+    srcs = ["lpass-cdc-va-macro.c"],
+    deps = [":%b_lpass_cdc_dlkm",
+            ":%b_swr_ctrl_dlkm",
+            ":%b_wcd_core_dlkm",
+	   ],
+)
+audio_modules.register(
+    name = "lpass_cdc_rx_macro_dlkm",
+    path = ASOC_CODECS_LPASS_CDC_PATH,
+    config_option = "CONFIG_LPASS_CDC_RX_MACRO",
+    srcs = ["lpass-cdc-rx-macro.c"],
+    deps = [":%b_lpass_cdc_dlkm",
+            ":%b_swr_ctrl_dlkm",
+            ":%b_wcd_core_dlkm",
+	   ],
+)
+audio_modules.register(
+    name = "lpass_cdc_tx_macro_dlkm",
+    path = ASOC_CODECS_LPASS_CDC_PATH,
+    config_option = "CONFIG_LPASS_CDC_TX_MACRO",
+    srcs = ["lpass-cdc-tx-macro.c"],
+    deps = [":%b_lpass_cdc_dlkm"],
 )
 # >>>> ASOC/CODECS/BOLERO MODULES <<<<
 audio_modules.register(
@@ -379,9 +448,9 @@ audio_modules.register(
         "bolero-cdc-tables.c",
         "bolero-clk-rsc.c",
     ],
-    deps = [":%b_snd_event_dlkm",
-            ":%b_q6_dlkm",
-    ],
+     deps = [":%b_spf_core_dlkm",
+            ":%b_snd_event_dlkm",
+           ],
 )
 audio_modules.register(
     name = "va_macro_dlkm",
@@ -391,7 +460,7 @@ audio_modules.register(
     deps = [":%b_bolero_cdc_dlkm",
             ":%b_swr_ctrl_dlkm",
             ":%b_wcd_core_dlkm",
-            ":%b_q6_dlkm",
+            ":%b_spf_core_dlkm",
            ],
 )
 audio_modules.register(
@@ -523,28 +592,70 @@ audio_modules.register(
     srcs = ["wcd938x-slave.c"],
     deps = [":%b_swr_dlkm"],
 )
-# >>>> WCD938X MODULES <<<<
+# >>>> WCD939X MODULES <<<<
 audio_modules.register(
-    name = "wcd938x_dlkm",
-    path = ASOC_CODECS_PATH + "/wcd938x",
-    config_option = "CONFIG_SND_SOC_WCD938X",
+    name = "wcd939x_dlkm",
+    path = ASOC_CODECS_PATH + "/wcd939x",
+    config_option = "CONFIG_SND_SOC_WCD939X",
     srcs = [
-        "wcd938x.c",
-        "wcd938x-regmap.c",
-        "wcd938x-tables.c",
-        "wcd938x-mbhc.c",
+        "wcd939x.c",
+        "wcd939x-regmap.c",
+        "wcd939x-tables.c",
+        "wcd939x-mbhc.c",
+        "wcd939x-regulator.c",
     ],
-    deps = [":%b_wcd9xxx_dlkm",
-            ":%b_mbhc_dlkm",
-            ":%b_wcd_core_dlkm",
+    deps = [":%b_wcd_core_dlkm",
             ":%b_swr_dlkm",
-            ":%b_wcd938x_slave_dlkm",
+            ":%b_wcd939x_slave_dlkm",
+            ":%b_wcd9xxx_dlkm",
+            ":%b_mbhc_dlkm",
            ],
 )
 audio_modules.register(
-    name = "wcd938x_slave_dlkm",
-    path = ASOC_CODECS_PATH + "/wcd938x",
-    config_option = "CONFIG_SND_SOC_WCD938X_SLAVE",
-    srcs = ["wcd938x-slave.c"],
+    name = "wcd939x_slave_dlkm",
+    path = ASOC_CODECS_PATH + "/wcd939x",
+    config_option = "CONFIG_SND_SOC_WCD939X_SLAVE",
+    srcs = ["wcd939x-slave.c"],
+    deps = [":%b_swr_dlkm"],
+)
+# >>>> WCD9378 MODULES <<<<
+audio_modules.register(
+    name = "wcd9378_dlkm",
+    path = ASOC_CODECS_PATH + "/wcd9378",
+    config_option = "CONFIG_SND_SOC_WCD9378",
+    srcs = [
+        "wcd9378.c",
+        "wcd9378-regmap.c",
+        "wcd9378-tables.c",
+        "wcd9378-mbhc.c",
+    ]
+)
+audio_modules.register(
+    name = "wcd9378_slave_dlkm",
+    path = ASOC_CODECS_PATH + "/wcd9378",
+    config_option = "CONFIG_SND_SOC_WCD9378_SLAVE",
+    srcs = ["wcd9378-slave.c"]
+)
+# >>>> QMP1000 MODULES <<<<
+audio_modules.register(
+    name = "qmp_dlkm",
+    path = ASOC_CODECS_PATH + "/qmp1000",
+    config_option = "CONFIG_SND_SOC_QMP",
+    srcs = [
+        "qmp-dmic.c",
+        "qmp-aggregator.c",
+    ],
+    deps = [":%b_swr_dlkm"],
+)
+# >>>> SIMPLE AMP MODULES <<<<
+audio_modules.register(
+    name = "simple_amp_dlkm",
+    path = ASOC_CODECS_PATH + "/sdca",
+    config_option = "CONFIG_SND_SOC_SIMPLE_AMP",
+    srcs = [
+        "simple-amp.c",
+        "simple-amp-regdump.c",
+        "wsa8855-xu.c",
+    ],
     deps = [":%b_swr_dlkm"],
 )

@@ -15,23 +15,19 @@ ddk_headers(
         "include/ipc/*.h",
         "include/soc/*.h"
     ]),
-    includes = ["include", "include/uapi"]
+    includes = ["include"]
 )
 ddk_headers(
     name = "audio_uapi_headers",
     hdrs = glob([
-        "include/uapi/audio/**/*.h",
-	"include/uapi/**/*.h",
-	"include/uapi/**/**/**/*.h",
-	"include/**/**/**/**/*.h"
+        "include/uapi/audio/**/*.h"
     ]),
-    includes = ["include", "include/uapi", "include/uapi/audio"]
+    includes = ["include/uapi/audio"]
 )
 ddk_headers(
     name = "audio_src_headers",
     hdrs = glob([
         "asoc/**/*.h",
-	"asoc/*.h",
         "dsp/**/*.h",
         "ipc/**/*.h",
         "soc/**/*.h"
@@ -49,8 +45,18 @@ ddk_headers(
     hdrs = [":audio_common_headers",  ":audio_uapi_headers", ":audio_src_headers", ":audio_configs"]
 )
 
+load(":build/sun.bzl", "define_sun")
+load(":build/pineapple.bzl", "define_pineapple")
+load(":build/kalama.bzl", "define_kalama")
+load(":build/blair.bzl", "define_blair")
+load(":build/canoe.bzl", "define_canoe")
+load(":build/vienna.bzl", "define_vienna")
 load(":build/lahaina.bzl", "define_lahaina")
 
+define_sun()
+define_kalama()
+define_pineapple()
+define_blair()
+define_canoe()
+define_vienna()
 define_lahaina()
-
-

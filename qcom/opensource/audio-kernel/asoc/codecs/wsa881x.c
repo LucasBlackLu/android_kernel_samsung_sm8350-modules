@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2015-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/module.h>
@@ -38,9 +38,6 @@
 			SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_48000 |\
 			SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_192000 |\
 			SNDRV_PCM_RATE_384000)
-/* Fractional Rates */
-#define WSA881X_FRAC_RATES (SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_88200 |\
-				SNDRV_PCM_RATE_176400 | SNDRV_PCM_RATE_352800)
 
 #define WSA881X_FORMATS (SNDRV_PCM_FMTBIT_S16_LE |\
 			SNDRV_PCM_FMTBIT_S24_LE |\
@@ -261,6 +258,32 @@ static int wsa881x_set_t0_init(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+static int wsa881x_get_temp_control(struct snd_kcontrol *kcontrol,
+                   struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component =
+		snd_soc_kcontrol_component(kcontrol);
+	struct wsa881x_priv *wsa881x = snd_soc_component_get_drvdata(component);
+	int temp = 0;
+	int ret = 0;
+
+	if (!wsa881x || !wsa881x->tz_pdata.tz_dev) {
+		dev_err(component->dev, "%s: thermal zone device not initialized\n", __func__);
+		ucontrol->value.integer.value[0] = INT_MIN; /* Error indicator */
+		return 0;
+	}
+
+	ret = wsa881x_get_temp(wsa881x->tz_pdata.tz_dev, &temp);
+	if (ret) {
+		dev_err(component->dev, "%s: failed to get temperature, ret=%d\n", __func__, ret);
+		ucontrol->value.integer.value[0] = INT_MIN; /* Error indicator */
+		return 0;
+	}
+
+	ucontrol->value.integer.value[0] = temp;
+	return 0;
+}
+
 static const struct snd_kcontrol_new wsa_snd_controls[] = {
 	SOC_ENUM_EXT("WSA PA Gain", wsa_pa_gain_enum,
 		     wsa_pa_gain_get, wsa_pa_gain_put),
@@ -268,6 +291,11 @@ static const struct snd_kcontrol_new wsa_snd_controls[] = {
 		wsa881x_get_mute, wsa881x_set_mute),
 	SOC_SINGLE_EXT("WSA T0 Init", SND_SOC_NOPM, 0, 1, 0,
 		wsa881x_get_t0_init, wsa881x_set_t0_init),
+	/* WSA Temp control provides the current temperature of the speaker in Celsius.
+	 * This is a read-only control with range from INT_MIN to INT_MAX to accommodate
+	 * all possible temperature values. */
+	SOC_SINGLE_EXT("WSA Temp", SND_SOC_NOPM, 0, INT_MAX, 0,
+		wsa881x_get_temp_control, NULL),
 };
 
 static int codec_debug_open(struct inode *inode, struct file *file)
@@ -434,6 +462,7 @@ static ssize_t wsa881x_swrslave_reg_show(struct swr_device *pdev, char __user *u
 			total = -EFAULT;
 			goto copy_err;
 		}
+
 		if ((total + len) >= count - 1)
 			break;
 		if (copy_to_user((ubuf + total), tmp_buf, len)) {
@@ -858,7 +887,7 @@ static int wsa881x_get_boost_level(struct snd_kcontrol *kcontrol,
 			snd_soc_kcontrol_component(kcontrol);
 	u8 wsa_boost_level = 0;
 
-	wsa_boost_level = snd_soc_component_read32(component,
+	wsa_boost_level = snd_soc_component_read(component,
 				WSA881X_BOOST_PRESET_OUT1);
 	ucontrol->value.integer.value[0] = wsa_boost_level;
 	dev_dbg(component->dev, "%s: boost level = 0x%x\n", __func__,
@@ -1211,7 +1240,7 @@ static void wsa881x_init(struct snd_soc_component *component)
 	struct wsa881x_priv *wsa881x = snd_soc_component_get_drvdata(component);
 
 	wsa881x->version =
-			snd_soc_component_read32(component, WSA881X_CHIP_ID1);
+			snd_soc_component_read(component, WSA881X_CHIP_ID1);
 	wsa881x_regmap_defaults(wsa881x->regmap, wsa881x->version);
 	/* Enable software reset output from soundwire slave */
 	snd_soc_component_update_bits(component, WSA881X_SWR_RESET_EN,
@@ -1251,7 +1280,7 @@ static void wsa881x_init(struct snd_soc_component *component)
 	snd_soc_component_update_bits(component,
 			WSA881X_BOOST_SLOPE_COMP_ISENSE_FB,
 			0x03, 0x00);
-	if (snd_soc_component_read32(component, WSA881X_OTP_REG_0))
+	if (snd_soc_component_read(component, WSA881X_OTP_REG_0))
 		snd_soc_component_update_bits(component,
 				WSA881X_BOOST_PRESET_OUT1,
 				0xF0, 0x70);
@@ -1302,7 +1331,7 @@ static int32_t wsa881x_temp_reg_read(struct snd_soc_component *component,
 		}
 		if (retry == 0) {
 			dev_err(component->dev,
-				"%s get devnum %d for dev addr %lx failed\n",
+				"%s get devnum %d for dev addr %llx failed\n",
 				__func__, devnum, dev->addr);
 			return -EINVAL;
 		}
@@ -1313,19 +1342,19 @@ static int32_t wsa881x_temp_reg_read(struct snd_soc_component *component,
 
 	snd_soc_component_update_bits(component, WSA881X_TADC_VALUE_CTL,
 				0x01, 0x00);
-	wsa_temp_reg->dmeas_msb = snd_soc_component_read32(
+	wsa_temp_reg->dmeas_msb = snd_soc_component_read(
 					component, WSA881X_TEMP_MSB);
-	wsa_temp_reg->dmeas_lsb = snd_soc_component_read32(
+	wsa_temp_reg->dmeas_lsb = snd_soc_component_read(
 					component, WSA881X_TEMP_LSB);
 	snd_soc_component_update_bits(component, WSA881X_TADC_VALUE_CTL,
 					0x01, 0x01);
-	wsa_temp_reg->d1_msb = snd_soc_component_read32(
+	wsa_temp_reg->d1_msb = snd_soc_component_read(
 					component, WSA881X_OTP_REG_1);
-	wsa_temp_reg->d1_lsb = snd_soc_component_read32(
+	wsa_temp_reg->d1_lsb = snd_soc_component_read(
 					component, WSA881X_OTP_REG_2);
-	wsa_temp_reg->d2_msb = snd_soc_component_read32(
+	wsa_temp_reg->d2_msb = snd_soc_component_read(
 					component, WSA881X_OTP_REG_3);
-	wsa_temp_reg->d2_lsb = snd_soc_component_read32(
+	wsa_temp_reg->d2_lsb = snd_soc_component_read(
 					component, WSA881X_OTP_REG_4);
 
 	wsa881x_resource_acquire(component, DISABLE);
@@ -1338,6 +1367,9 @@ static int wsa881x_probe(struct snd_soc_component *component)
 {
 	struct wsa881x_priv *wsa881x = snd_soc_component_get_drvdata(component);
 	struct swr_device *dev;
+	char w_name[MAX_NAME_LEN];
+	struct snd_soc_dapm_context *dapm =
+                        snd_soc_component_get_dapm(component);
 
 	if (!wsa881x)
 		return -EINVAL;
@@ -1357,6 +1389,26 @@ static int wsa881x_probe(struct snd_soc_component *component)
 	snd_soc_add_component_controls(component, wsa_snd_controls,
 				   ARRAY_SIZE(wsa_snd_controls));
 	INIT_DELAYED_WORK(&wsa881x->ocp_ctl_work, wsa881x_ocp_ctl_work);
+
+	memset(w_name, 0, sizeof(w_name));
+        strscpy(w_name, wsa881x->dai_driver->playback.stream_name,
+                                sizeof(w_name));
+        snd_soc_dapm_ignore_suspend(dapm, w_name);
+
+        memset(w_name, 0, sizeof(w_name));
+        strscpy(w_name, "IN", sizeof(w_name));
+        snd_soc_dapm_ignore_suspend(dapm, w_name);
+
+        memset(w_name, 0, sizeof(w_name));
+        strscpy(w_name, "SWR DAC_Port", sizeof(w_name));
+        snd_soc_dapm_ignore_suspend(dapm, w_name);
+
+        memset(w_name, 0, sizeof(w_name));
+        strscpy(w_name, "SPKR", sizeof(w_name));
+        snd_soc_dapm_ignore_suspend(dapm, w_name);
+
+        snd_soc_dapm_sync(dapm);
+
 	return 0;
 }
 
@@ -1385,10 +1437,10 @@ static const struct snd_soc_component_driver soc_codec_dev_wsa881x = {
 
 static struct snd_soc_dai_driver wsa_dai[] = {
 	{
-		.name = "wsa_rx",
+		.name = "",
 		.playback = {
-			.stream_name = "WSA881X_AIF Playback",
-			.rates = WSA881X_RATES | WSA881X_FRAC_RATES,
+			.stream_name = "",
+			.rates = WSA881X_RATES,
 			.formats = WSA881X_FORMATS,
 			.rate_max = 192000,
 			.rate_min = 8000,
@@ -1476,7 +1528,7 @@ static int wsa881x_event_notify(struct notifier_block *nb,
 		break;
 	case BOLERO_SLV_EVT_PA_ON_POST_FSCLK:
 	case BOLERO_SLV_EVT_PA_ON_POST_FSCLK_ADIE_LB:
-		if ((snd_soc_component_read32(wsa881x->component,
+		if ((snd_soc_component_read(wsa881x->component,
 				WSA881X_SPKR_DAC_CTL) & 0x80) == 0x80)
 			snd_soc_component_update_bits(wsa881x->component,
 					      WSA881X_SPKR_DRV_EN,
@@ -1518,7 +1570,7 @@ static int wsa881x_swr_probe(struct swr_device *pdev)
 				wsa881x->pd_gpio);
 			goto err;
 		}
-		dev_dbg(&pdev->dev, "%s: reset gpio %d\n", __func__,
+		dev_err(&pdev->dev, "%s: reset gpio %d\n", __func__,
 			wsa881x->pd_gpio);
 	}
 	swr_set_dev_data(pdev, wsa881x);
@@ -1573,7 +1625,7 @@ static int wsa881x_swr_probe(struct swr_device *pdev)
 	ret = swr_get_logical_dev_num(pdev, pdev->addr, &devnum);
 	if (ret) {
 		dev_dbg(&pdev->dev,
-			"%s get devnum %d for dev addr %lx failed\n",
+			"%s get devnum %d for dev addr %llx failed\n",
 			__func__, devnum, pdev->addr);
 		goto dev_err;
 	}
@@ -1605,7 +1657,6 @@ static int wsa881x_swr_probe(struct swr_device *pdev)
 		ret = -ENOMEM;
 		goto err_mem;
 	}
-
 	memcpy(wsa881x->driver, &soc_codec_dev_wsa881x,
 			sizeof(struct snd_soc_component_driver));
 
@@ -1616,16 +1667,16 @@ static int wsa881x_swr_probe(struct swr_device *pdev)
 		ret = -ENOMEM;
 		goto err_mem;
 	}
-
 	memcpy(wsa881x->dai_driver, wsa_dai,
 		sizeof(struct snd_soc_dai_driver));
 
-	dev_index = (int)((char)(pdev->addr & 0xF));
+	/* Get last digit from HEX format */
+	//dev_index = pdev->dev_num;
+        dev_index = (int)((char) (pdev->addr & 0xF));
 
 	snprintf(buffer, sizeof(buffer), "wsa-codec.%d", dev_index);
 	wsa881x->driver->name = kstrndup(buffer,
 				       strlen(buffer), GFP_KERNEL);
-
 	snprintf(buffer, sizeof(buffer), "wsa_rx%d", dev_index);
 	wsa881x->dai_driver->name =
 			kstrndup(buffer, strlen(buffer), GFP_KERNEL);
@@ -1653,7 +1704,6 @@ static int wsa881x_swr_probe(struct swr_device *pdev)
 		ret = -EINVAL;
 		goto err_mem;
 	}
-
 	component->name_prefix = wsa881x->wsa881x_name_prefix;
 
 	wsa881x->bolero_np = of_parse_phandle(pdev->dev.of_node,
