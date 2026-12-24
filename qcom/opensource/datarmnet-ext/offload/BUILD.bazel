@@ -12,12 +12,3 @@ define_offload("vienna", "perf")
 
 define_offload("lahaina", "consolidate")
 define_offload("lahaina", "perf")
-
-define_offload("chora", "consolidate")
-define_offload("chora", "perf")
-
-define_offload("malabar", "consolidate")
-define_offload("malabar", "perf")
-
-define_offload("waipio", "consolidate")
-define_offload("waipio", "perf")

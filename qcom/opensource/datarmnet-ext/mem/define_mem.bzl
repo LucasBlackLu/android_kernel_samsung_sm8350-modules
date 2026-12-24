@@ -5,8 +5,6 @@ def define_mem(target, variant):
     kernel_build_variant = "{}_{}".format(target, variant)
     include_base = "../../../{}".format(native.package_name())
 
-    target_copts = []
-
     deps_mem = select({
         "//build/qcom_build_extensions:qtisocrepo_true": ["//soc-repo:all_headers"],
         "//build/qcom_build_extensions:qtisocrepo_false": ["//msm-kernel:all_headers"],
@@ -30,8 +28,8 @@ def define_mem(target, variant):
             "rmnet_mem_priv.h",
          ],
         kernel_build = kernel_build,
-        deps = deps_mem + [":rmnet_mem_uapi_headers"],
-        copts = ["-Wno-misleading-indentation"] + target_copts,
+        deps = deps_mem + [":rmnet_mem_headers"],
+        copts = ["-Wno-misleading-indentation"]
     )
 
     copy_to_dist_dir(

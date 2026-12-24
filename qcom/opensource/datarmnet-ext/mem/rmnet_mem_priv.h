@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) Qualcomm Technologies Inc. and/or its subsidiaries.
+ * Copyright (c) 2023-2025 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _RMNET_MEM_PRIV_H_
@@ -24,20 +24,8 @@
 #define MID_POOL_O3 603
 #define MID_POOL_O2 190
 
-#define VT_MAX_POOL_O3 100
-#define VT_MAX_POOL_O2 800
-
-#define VT_MID_POOL_O3 100
-#define VT_MID_POOL_O2 675
-
 #define STATIC_F_O3 3
 #define OLD_MID_POOL_O3 600
-
-#define VT_CACHE_ADD_BOUNDARY 2
-#define CACHE_ADD_BOUNDARY 3
-
-#define VT_POOL_CHECK_BOUNDARY 40
-#define POOL_CHECK_BOUNDARY 30
 
 #define RAMP_DOWN_DELAY 3000
 #define PB_IND_DUR 105
@@ -72,9 +60,6 @@ extern struct workqueue_struct *mem_wq;
 extern uint32_t ipa_config;
 extern unsigned int rmnet_mem_debug;
 extern unsigned int rmnet_mem_pb_enable;
-extern unsigned int rmnet_mem_cache_add_boundary;
-extern unsigned int rmnet_mem_pool_check_boundary;
-extern int rmnet_lowmem_target_enabled;
 extern int max_pool_size[POOL_LEN];
 extern int cache_pool_size[POOL_LEN];
 extern int static_pool_size[POOL_LEN];
