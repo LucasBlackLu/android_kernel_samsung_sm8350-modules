@@ -1,6 +1,6 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module", "ddk_headers")
 load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
-load(":build/target_variants.bzl", "get_all_variants")
+load(":build/target_variants.bzl", "get_all_la_variants")
 
 msm_kgsl_includes = [
     "include/linux/msm_kgsl.h",
@@ -92,35 +92,23 @@ def external_deps(target, variant):
     # Add msm_hw_fence in the dependency and defconfig lists for targets that use it
     if target in [ "pineapple" ]:
         deplist = deplist + [
-            "//vendor/qcom/opensource/mm-drivers/hw_fence:{}_msm_hw_fence".format(tv),
-            "//vendor/qcom/opensource/mm-drivers/hw_fence:hw_fence_headers"
+            "//qcom/opensource/mm-drivers/hw_fence:{}_msm_hw_fence".format(tv),
+            "//qcom/opensource/mm-drivers/hw_fence:hw_fence_headers"
             ]
         defconfigs = defconfigs + [
-            "//vendor/qcom/opensource/mm-drivers/hw_fence:defconfig"
+            "//qcom/opensource/mm-drivers/hw_fence:defconfig"
             ]
 
     # Add synx-kernel in the dependency list for targets that use it for hardware fences
-    if target in [ "sun", "niobe", "seraph", "canoe", "alor-le" ]:
+    if target in [ "sun", "niobe", "seraph", "canoe" ]:
         deplist = deplist + [
-            "//vendor/qcom/opensource/synx-kernel:{}_modules".format(tv),
-            "//vendor/qcom/opensource/synx-kernel:synx_headers"
+            "//qcom/opensource/synx-kernel:{}_modules".format(tv),
+            "//qcom/opensource/synx-kernel:synx_headers"
             ]
 
-    if target in [
-        "monaco",
-        "parrot",
-        "vienna",
-        "vienna-le",
-        "lahaina",
-        "art",
-        "bengal",
-        "bengal-le",
-        "chora",
-        "malabar",
-        "shikra"
-        ]:
+    if target in [ "monaco", "parrot", "vienna", "lahaina" ]:
         deplist = deplist + [
-            "//vendor/qcom/opensource/mm-drivers/hw_fence:hw_fence_headers"
+            "//qcom/opensource/mm-drivers/hw_fence:hw_fence_headers"
             ]
 
     native.genrule(
@@ -171,7 +159,7 @@ def define_target_variant_module(target, variant):
                   "//soc-repo:{}/drivers/soc/qcom/secure_buffer".format(tv),
                   "//soc-repo:{}/drivers/soc/qcom/socinfo".format(tv),
                   "//soc-repo:{}/kernel/msm_sysstats".format(tv),
-                  #"//vendor/qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
+                  "//qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
                 ],
                 "//build/kernel/kleaf:socrepo_false": [ "//msm-kernel:all_headers" ],
         })
@@ -222,5 +210,5 @@ def define_target_modules():
             visibility = ["//visibility:public"]
         )
 
-        for target, variant in get_all_variants():
+        for target, variant in get_all_la_variants():
                 define_target_variant_module(target, variant)

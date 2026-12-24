@@ -542,10 +542,9 @@ static void kgsl_device_snapshot_atomic(struct kgsl_device *device)
 	if (device->snapshot && device->force_panic)
 		return;
 
-	if (!kgsl_state_is_awake(device)) {
-		dev_err(device->dev, "snapshot: device is powered off\n");
+	if (WARN(!kgsl_state_is_awake(device),
+		"snapshot: device is powered off\n"))
 		return;
-	}
 
 	if (device->snapshot_memory_atomic.ptr)
 		goto snapshot;
@@ -563,8 +562,8 @@ static void kgsl_device_snapshot_atomic(struct kgsl_device *device)
 					device->snapshot_memory_atomic.size, GFP_ATOMIC);
 
 		/* If we fail to allocate more than 1MB fall back to 1MB */
-		if ((!device->snapshot_memory_atomic.ptr) &&
-			device->snapshot_memory_atomic.size > SZ_1M) {
+		if (WARN_ON((!device->snapshot_memory_atomic.ptr) &&
+			device->snapshot_memory_atomic.size > SZ_1M)) {
 			device->snapshot_memory_atomic.size = SZ_1M;
 			device->snapshot_memory_atomic.ptr = devm_kzalloc(&device->pdev->dev,
 					device->snapshot_memory_atomic.size, GFP_ATOMIC);
@@ -1358,9 +1357,7 @@ done:
 	 * around until someone bothers to read the snapshot file.
 	 */
 	kgsl_process_private_put(snapshot->process);
-	kgsl_process_private_put(snapshot->process_lpac);
 	snapshot->process = NULL;
-	snapshot->process_lpac = NULL;
 
 	if (snapshot->ib1base && !snapshot->ib1dumped)
 		dev_err(snapshot->device->dev,

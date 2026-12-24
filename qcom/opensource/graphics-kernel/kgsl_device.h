@@ -210,8 +210,8 @@ struct kgsl_functable {
 	/** @alloc_dcvs_profile_memory: Function ops for GMU based DCVS profile operations */
 	void (*alloc_dcvs_profile_memory)(struct kgsl_device *device,
 		struct kgsl_process_private *proc_priv);
-	/** @is_first_boot_done: Check if the ADRENO device first boot is done */
-	bool (*is_first_boot_done)(struct kgsl_device *device);
+	/** @is_reset_recovery: Check if the ADRENO device under goes reset recovery */
+	bool (*is_reset_recovery)(struct kgsl_device *device);
 };
 
 struct kgsl_ioctl {
@@ -351,10 +351,6 @@ struct kgsl_device {
 	u32 speed_bin;
 	/** @debug_bus_bin: Debug bus bin for the GPU device if applicable */
 	u32 debug_bus_bin;
-	/** @debugbus_en: Debug bus debug capability */
-	u32 debugbus_en;
-	/** @gpu_niden_en: GPU NIDEN debug capability */
-	u32 gpu_niden_en;
 	/** @soc_code: Identifier containing product and feature code */
 	u32 soc_code;
 	/** @gmu_fault: Set when a gmu or rgmu fault is encountered */
@@ -556,7 +552,6 @@ struct kgsl_dcvs_profile_private {
  * @priv: Internal flags, use KGSL_PROCESS_* values
  * @pid: Identification structure for the task owner of the process
  * @comm: task name of the process
- * @mm: mm_struct of the opening process, used to prevent other mm mmap
  * @mem_lock: Spinlock to protect the process memory lists
  * @refcount: kref object for reference counting the process
  * @idr: Iterator for assigning IDs to memory allocations
@@ -576,7 +571,6 @@ struct kgsl_process_private {
 	unsigned long priv;
 	struct pid *pid;
 	char comm[TASK_COMM_LEN];
-	struct mm_struct *mm;
 	spinlock_t mem_lock;
 	struct kref refcount;
 	struct idr mem_idr;

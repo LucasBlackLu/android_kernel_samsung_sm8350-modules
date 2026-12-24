@@ -53,17 +53,6 @@ void gmu_core_unregister(void)
 	of_node_put(node);
 }
 
-int gmu_core_init(struct kgsl_device *device)
-{
-	mutex_init(&device->gmu_core.pwrlevel_mutex);
-
-	return 0;
-}
-
-void gmu_core_close(struct kgsl_device *device)
-{
-}
-
 bool gmu_core_isenabled(struct kgsl_device *device)
 {
 	return test_bit(GMU_ENABLED, &device->gmu_core.flags);
@@ -312,9 +301,13 @@ static bool vma_is_dynamic(struct kgsl_device *device, int vma_id)
 	return (vma_id == GMU_NONCACHED_KERNEL) && (!adreno_is_a6xx(ADRENO_DEVICE(device)));
 }
 
-static int insert_va(struct gmu_vma_entry *vma, u32 addr, u32 size, struct gmu_vma_node *new)
+static int insert_va(struct gmu_vma_entry *vma, u32 addr, u32 size)
 {
 	struct rb_node **node, *parent = NULL;
+	struct gmu_vma_node *new = kzalloc(sizeof(*new), GFP_NOWAIT);
+
+	if (new == NULL)
+		return -ENOMEM;
 
 	new->va = addr;
 	new->size = size;
@@ -331,6 +324,7 @@ static int insert_va(struct gmu_vma_entry *vma, u32 addr, u32 size, struct gmu_v
 		else if (addr >= this->va + this->size)
 			node = &parent->rb_right;
 		else {
+			kfree(new);
 			return -EEXIST;
 		}
 	}
@@ -377,10 +371,6 @@ static int _map_gmu_dynamic(struct kgsl_device *device, struct kgsl_memdesc *md,
 	struct gmu_vma_node *vma_node = NULL;
 	int ret;
 	u32 size = ALIGN(md->size, hfi_get_gmu_sz_alignment(align));
-	struct gmu_vma_node *new = kzalloc(sizeof(*new), GFP_KERNEL);
-
-	if (!new)
-		return -ENOMEM;
 
 	spin_lock(&vma->lock);
 	if (!addr) {
@@ -391,17 +381,15 @@ static int _map_gmu_dynamic(struct kgsl_device *device, struct kgsl_memdesc *md,
 		addr = find_unmapped_va(vma, size, hfi_get_gmu_va_alignment(align));
 		if (addr == 0) {
 			spin_unlock(&vma->lock);
-			kfree(new);
 			dev_err(gmu_pdev_dev,
 				"Insufficient VA space size: %x\n", size);
 			return -ENOMEM;
 		}
 	}
 
-	ret = insert_va(vma, addr, size, new);
+	ret = insert_va(vma, addr, size);
 	spin_unlock(&vma->lock);
 	if (ret < 0) {
-		kfree(new);
 		dev_err(gmu_pdev_dev,
 			"Could not insert va: %x size %x\n", addr, size);
 		return ret;
@@ -419,7 +407,7 @@ static int _map_gmu_dynamic(struct kgsl_device *device, struct kgsl_memdesc *md,
 		addr, md->size, ret);
 
 	spin_lock(&vma->lock);
-	vma_node = find_va(vma, addr, size);
+	vma_node = find_va(vma, md->gmuaddr, size);
 	if (vma_node)
 		rb_erase(&vma_node->node, &vma->vma_root);
 	spin_unlock(&vma->lock);
@@ -797,16 +785,6 @@ static void _gmu_trace_dcvs_pwrlevel(struct kgsl_device *device, struct gmu_trac
 	if (data->prev_pwrlvl == pwr->num_pwrlevels)
 		data->prev_pwrlvl = pwr->active_pwrlevel;
 
-	if (data->prev_pwrlvl != data->new_pwrlvl) {
-		unsigned long flags;
-
-		/* Track GPU frequency transitions for GMU-based DCVS */
-		spin_lock_irqsave(&pwr->trans_stats.lock, flags);
-		pwr->trans_stats.trans_table[data->prev_pwrlvl][data->new_pwrlvl]++;
-		pwr->trans_stats.total_trans++;
-		spin_unlock_irqrestore(&pwr->trans_stats.lock, flags);
-	}
-
 	if (pwr->active_pwrlevel != data->new_pwrlvl) {
 		u32 penalty = FIELD_PREP(GENMASK(31, 16), data->penalty_down) |
 				FIELD_PREP(GENMASK(15, 0), data->penalty_up);
@@ -862,9 +840,6 @@ static void _gmu_trace_dcvs_pwrstats(struct kgsl_device *device, struct gmu_trac
 
 	pwr->clock_times[pwr->active_pwrlevel] += data->gpu_time;
 	pwr->time_in_pwrlevel[pwr->active_pwrlevel] += data->total_time;
-	pwr->trans_stats.time_in_pwrlevel[pwr->active_pwrlevel] += data->total_time;
-	pwr->trans_stats.last_time_updated = ktime_get();
-
 	if (pwr->thermal_pwrlevel)
 		pwr->thermal_time += data->gpu_time;
 
@@ -874,20 +849,6 @@ static void _gmu_trace_dcvs_pwrstats(struct kgsl_device *device, struct gmu_trac
 	pwr->accum_busy_stats += data->gpu_time;
 	pwr->accum_total_time += data->total_time;
 	spin_unlock(&pwr->stats_lock);
-}
-
-static void _gmu_trace_pwr_constraint(struct kgsl_device *device,
-		struct gmu_trace_packet *pkt)
-{
-	struct trace_pwr_constraint data = {};
-	u32 pkt_words = TRACE_PKT_GET_SIZE(pkt->hdr);
-	u32 hdr_words = offsetof(struct gmu_trace_packet, payload) >> 2;
-	u32 payload_words = pkt_words - hdr_words;
-	u32 payload_bytes = payload_words * sizeof(u32);
-
-	memcpy(&data, pkt->payload, min_t(u32, payload_bytes, sizeof(data)));
-	trace_kgsl_constraint(device, data.type, data.value,
-		data.status, pkt->ticks, data.owner_ctx_id);
 }
 
 static void stream_trace_data(struct kgsl_device *device, struct gmu_trace_packet *pkt)
@@ -937,59 +898,10 @@ static void stream_trace_data(struct kgsl_device *device, struct gmu_trace_packe
 		break;
 		}
 	case GMU_TRACE_PWR_CONSTRAINT: {
-		_gmu_trace_pwr_constraint(device, pkt);
-		break;
-		}
-	case GMU_TRACE_DCVS_PROFILE: {
-		struct trace_dcvs_profile *data =
-				(struct trace_dcvs_profile *)pkt->payload;
-		trace_adreno_gpu_dcvs_profile(data, pkt->ticks);
-		break;
-		}
-	case GMU_TRACE_PREEMPT_INFO: {
-		struct trace_preempt_info *data =
-			(struct trace_preempt_info *)pkt->payload;
-		trace_adreno_gpu_preempt_info(data, pkt->ticks);
-		break;
-		}
-	case GMU_TRACE_CTX_PRI_UPDATE_REQ: {
-		struct trace_ctx_pri_update_req *data =
-				(struct trace_ctx_pri_update_req *)pkt->payload;
-		u32 cur_pri = TRACE_CUR_CTX_PRI(data->prio);
-		u32 new_pri = TRACE_NEW_CTX_PRI(data->prio);
+		struct trace_pwr_constraint *data =
+			(struct trace_pwr_constraint *)pkt->payload;
 
-		trace_adreno_ctx_priority_update_request(
-			data->ctx_id, cur_pri, new_pri,
-			KGSL_CTX_PRI_TO_RB_LEVEL(cur_pri),
-			KGSL_CTX_PRI_TO_RB_LEVEL(new_pri),
-			data->flags, data->last_submitted_ts,
-			pkt->ticks);
-		break;
-		}
-	case GMU_TRACE_CTX_PRI_UPDATE_DONE: {
-		struct trace_ctx_pri_update_done *data =
-				(struct trace_ctx_pri_update_done *)pkt->payload;
-		u32 cur_pri = TRACE_CUR_CTX_PRI(data->prio);
-		u32 new_pri = TRACE_NEW_CTX_PRI(data->prio);
-
-		trace_adreno_ctx_priority_update_done(
-			data->ctx_id, cur_pri, new_pri,
-			KGSL_CTX_PRI_TO_RB_LEVEL(cur_pri),
-			KGSL_CTX_PRI_TO_RB_LEVEL(new_pri),
-			pkt->ticks);
-		break;
-		}
-	case GMU_TRACE_CTX_PRI_REQ_DEFERRED: {
-		struct trace_ctx_pri_req_deferred *data =
-				(struct trace_ctx_pri_req_deferred *)pkt->payload;
-		u32 cur_pri = TRACE_CUR_CTX_PRI(data->prio);
-		u32 new_pri = TRACE_NEW_CTX_PRI(data->prio);
-
-		trace_adreno_ctx_pri_update_deferred(
-			data->ctx_id, cur_pri, new_pri,
-			KGSL_CTX_PRI_TO_RB_LEVEL(cur_pri),
-			KGSL_CTX_PRI_TO_RB_LEVEL(new_pri),
-			data->last_ts, pkt->ticks);
+		trace_kgsl_constraint(device, data->type, data->value, data->status, pkt->ticks);
 		break;
 		}
 	default: {
@@ -1238,8 +1150,6 @@ int gmu_core_clk_probe(struct kgsl_device *device)
 	if (ret < 0)
 		return ret;
 
-	gmu->min_pwrlevel = 0;
-
 	/*
 	 * Voting for apb_pclk will enable power and clocks required for
 	 * QDSS path to function. However, if QCOM_KGSL_QDSS_STM is not enabled,
@@ -1295,9 +1205,6 @@ read_gmu_freq:
 	}
 
 	gmu->num_freqs = num_freqs;
-	gmu->max_pwrlevel = gmu->num_freqs - 1;
-	/* Set the cur_pwrlevel to an uninitialized state */
-	gmu->cur_pwrlevel = UINT_MAX;
 
 	return 0;
 
@@ -1309,9 +1216,6 @@ default_gmu_freq:
 	gmu->vlvls[1] = RPMH_REGULATOR_LEVEL_SVS;
 
 	gmu->num_freqs = 2;
-	gmu->max_pwrlevel = gmu->num_freqs - 1;
-	/* Set the cur_pwrlevel to an uninitialized state */
-	gmu->cur_pwrlevel = UINT_MAX;
 
 	if (adreno_is_a6xx(adreno_dev) && !adreno_is_a660(adreno_dev))
 		gmu->vlvls[0] = RPMH_REGULATOR_LEVEL_MIN_SVS;
@@ -1346,33 +1250,12 @@ static int scale_hub_clock(struct kgsl_device *device, u32 cx_voltage)
 	return 0;
 }
 
-static int gmu_core_clock_set_rate_locked(struct kgsl_device *device, u32 pwrlevel)
+int gmu_core_clock_set_rate(struct kgsl_device *device, u32 gmu_level)
 {
 	struct gmu_core_device *gmu_core = &device->gmu_core;
 	int ret;
-	u32 req_freq;
+	u32 req_freq = gmu_core->freqs[gmu_level];
 
-	/* Apply min/max limits */
-	if (pwrlevel > gmu_core->max_pwrlevel)
-		pwrlevel = gmu_core->max_pwrlevel;
-
-	if (pwrlevel < gmu_core->min_pwrlevel)
-		pwrlevel = gmu_core->min_pwrlevel;
-
-	/*
-	 * Skip if already at the requested level and hub clock is
-	 * correctly configured. Do not skip if cur_hub_level equals
-	 * num_hub_freqs, which is the sentinel value set by
-	 * gmu_core_enable_clks() to indicate that hub clock
-	 * reconfiguration is required after power collapse.
-	 * scale_hub_clock() clears this sentinel after configuring
-	 * GPU_CC_HUB_CX_INT_CLK.
-	 */
-	if ((pwrlevel == gmu_core->cur_pwrlevel) &&
-			(gmu_core->cur_hub_level != gmu_core->num_hub_freqs))
-		return  0;
-
-	req_freq = gmu_core->freqs[pwrlevel];
 	gmu_core_rdpm_cx_freq_update(device, req_freq / 1000);
 
 	ret = kgsl_clk_set_rate(gmu_core->clks, gmu_core->num_clks, "gmu_clk", req_freq);
@@ -1381,28 +1264,14 @@ static int gmu_core_clock_set_rate_locked(struct kgsl_device *device, u32 pwrlev
 		return ret;
 	}
 
-	gmu_core->cur_pwrlevel = pwrlevel;
+	trace_kgsl_gmu_pwrlevel(req_freq, gmu_core->freqs[gmu_core->cur_level]);
 
-	trace_kgsl_gmu_pwrlevel(req_freq, gmu_core->freqs[gmu_core->cur_pwrlevel]);
+	gmu_core->cur_level = gmu_level;
 
-	ret = scale_hub_clock(device, gmu_core->vlvls[pwrlevel]);
-
-	return ret;
+	return scale_hub_clock(device, gmu_core->vlvls[gmu_level]);
 }
 
-int gmu_core_clock_set_rate(struct kgsl_device *device, u32 pwrlevel)
-{
-	int ret;
-	struct gmu_core_device *gmu_core = &device->gmu_core;
-
-	mutex_lock(&gmu_core->pwrlevel_mutex);
-	ret = gmu_core_clock_set_rate_locked(device, pwrlevel);
-	mutex_unlock(&gmu_core->pwrlevel_mutex);
-
-	return ret;
-}
-
-int gmu_core_enable_clks(struct kgsl_device *device, u32 pwrlevel)
+int gmu_core_enable_clks(struct kgsl_device *device, u32 level)
 {
 	struct gmu_core_device *gmu = &device->gmu_core;
 	int ret;
@@ -1410,7 +1279,7 @@ int gmu_core_enable_clks(struct kgsl_device *device, u32 pwrlevel)
 	/* Reset hub clock level */
 	gmu->cur_hub_level = gmu->num_hub_freqs;
 
-	ret = gmu_core_clock_set_rate(device, pwrlevel);
+	ret = gmu_core_clock_set_rate(device, level);
 	if (ret)
 		return ret;
 
@@ -1436,7 +1305,7 @@ void gmu_core_scale_gmu_frequency(struct kgsl_device *device, int buslevel)
 {
 	struct gmu_core_device *gmu = &device->gmu_core;
 	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
-	u32 i, pwrlevel = 0;
+	u32 i, gmu_level = 0;
 
 	if (!gmu->perf_ddr_bw[0])
 		return;
@@ -1444,112 +1313,13 @@ void gmu_core_scale_gmu_frequency(struct kgsl_device *device, int buslevel)
 	/* Check if IB threshold has been breached to scale gmu */
 	for (i = 0; i < MAX_CX_LEVELS; i++) {
 		if ((pwr->ddr_table[buslevel] >= gmu->perf_ddr_bw[i]) && (gmu->perf_ddr_bw[i] != 0))
-			pwrlevel = (i + 1);
+			gmu_level = (i + 1);
 	}
 
-	if (pwrlevel < MAX_CX_LEVELS)
-		gmu_core_clock_set_rate(device, pwrlevel);
-
+	if ((gmu_level < MAX_CX_LEVELS) && (gmu->cur_level != gmu_level))
+		gmu_core_clock_set_rate(device, gmu_level);
 
 	return;
-}
-
-int gmu_core_get_active_frequency(struct kgsl_device *device)
-{
-	int ret;
-	struct gmu_core_device *gmu_core_dev = &device->gmu_core;
-
-	mutex_lock(&gmu_core_dev->pwrlevel_mutex);
-	if (gmu_core_dev->cur_pwrlevel >= MAX_CX_LEVELS)
-		ret = -EINVAL;
-	else
-		ret = gmu_core_dev->freqs[gmu_core_dev->cur_pwrlevel];
-	mutex_unlock(&gmu_core_dev->pwrlevel_mutex);
-	return ret;
-}
-
-int gmu_core_get_num_pwrlevels(struct kgsl_device *device)
-{
-	struct gmu_core_device *gmu_core_dev = &device->gmu_core;
-
-	return gmu_core_dev->num_freqs;
-}
-
-int gmu_core_get_min_pwrlevel(struct kgsl_device *device)
-{
-	int ret;
-	struct gmu_core_device *gmu_core_dev = &device->gmu_core;
-
-	mutex_lock(&gmu_core_dev->pwrlevel_mutex);
-	ret = gmu_core_dev->min_pwrlevel;
-	mutex_unlock(&gmu_core_dev->pwrlevel_mutex);
-	return ret;
-}
-
-int gmu_core_set_min_pwrlevel(struct kgsl_device *device, u64 val)
-{
-	int ret;
-	struct gmu_core_device *gmu_core_dev = &device->gmu_core;
-
-	/* Min power level cannot be greater than num power levels */
-	if (val >= gmu_core_dev->num_freqs)
-		val = gmu_core_dev->num_freqs - 1;
-
-	/* Min power level cannot be greater than max power level */
-	mutex_lock(&gmu_core_dev->pwrlevel_mutex);
-	if (val > gmu_core_dev->max_pwrlevel)
-		val = gmu_core_dev->max_pwrlevel;
-
-	gmu_core_dev->min_pwrlevel = val;
-
-	/* Update GMU frequency based on new limits */
-	ret = gmu_core_clock_set_rate_locked(device, gmu_core_dev->cur_pwrlevel);
-	mutex_unlock(&gmu_core_dev->pwrlevel_mutex);
-	return ret;
-}
-
-int gmu_core_get_max_pwrlevel(struct kgsl_device *device)
-{
-	int ret;
-	struct gmu_core_device *gmu_core_dev = &device->gmu_core;
-
-	mutex_lock(&gmu_core_dev->pwrlevel_mutex);
-	ret = gmu_core_dev->max_pwrlevel;
-	mutex_unlock(&gmu_core_dev->pwrlevel_mutex);
-	return ret;
-}
-
-int gmu_core_set_max_pwrlevel(struct kgsl_device *device, u64 val)
-{
-	int ret;
-	struct gmu_core_device *gmu_core_dev = &device->gmu_core;
-
-	/* Max power level cannot be greater than num power levels */
-	if (val >= gmu_core_dev->num_freqs)
-		val = gmu_core_dev->num_freqs - 1;
-
-	/* Max power level cannot be smaller than min power level */
-	mutex_lock(&gmu_core_dev->pwrlevel_mutex);
-	if (val < gmu_core_dev->min_pwrlevel)
-		val = gmu_core_dev->min_pwrlevel;
-
-	gmu_core_dev->max_pwrlevel = val;
-
-	/* Update GMU frequency based on new limits */
-	ret = gmu_core_clock_set_rate_locked(device, gmu_core_dev->cur_pwrlevel);
-	mutex_unlock(&gmu_core_dev->pwrlevel_mutex);
-	return ret;
-}
-
-int gmu_core_list_frequencies(struct kgsl_device *device, struct seq_file *s)
-{
-	struct gmu_core_device *gmu_core_dev = &device->gmu_core;
-	int i;
-
-	for (i = 0; i < gmu_core_dev->num_freqs; i++)
-		seq_printf(s, "%u ", gmu_core_dev->freqs[i]);
-
-	return 0;
 }
 
 int gmu_core_hwsched_memory_init(struct kgsl_device *device)

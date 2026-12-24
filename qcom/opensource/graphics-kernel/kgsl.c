@@ -888,7 +888,7 @@ kgsl_context_destroy(struct kref *kref)
 			trace_kgsl_constraint(device,
 				device->pwrctrl.constraint.type,
 				device->pwrctrl.active_pwrlevel,
-				0, 0, device->pwrctrl.constraint.owner_id);
+				0, 0);
 			device->pwrctrl.constraint.type = KGSL_CONSTRAINT_NONE;
 		}
 
@@ -985,6 +985,10 @@ static void kgsl_destroy_process_private(struct kref *kref)
 			struct kgsl_process_private, refcount);
 	struct kgsl_device *device = KGSL_MMU_DEVICE(private->pagetable->mmu);
 
+	if (private->profile.md.hostptr)
+		gmu_core_free_block(device, private->profile.md.hostptr);
+
+	kgsl_put_work_period(private->period);
 	/*
 	 * While removing sysfs entries, kernfs_mutex is held by sysfs apis. Since
 	 * it is a global fs mutex, sometimes it takes longer for kgsl to get hold
@@ -993,6 +997,7 @@ static void kgsl_destroy_process_private(struct kref *kref)
 	 * mutex to avoid wasting re-tries when kgsl is waiting for kernfs mutex.
 	 */
 	mutex_lock(&kgsl_driver.process_mutex);
+
 	debugfs_remove_recursive(private->debug_root);
 	kobject_put(&private->kobj_memtype);
 	kobject_put(&private->kobj);
@@ -1007,26 +1012,14 @@ static void kgsl_destroy_process_private(struct kref *kref)
 	write_unlock(&kgsl_driver.proclist_lock);
 	mutex_unlock(&kgsl_driver.process_mutex);
 
-	kgsl_put_work_period(private->period);
 	kfree(private->cmdline);
 	put_pid(private->pid);
-	mmdrop(private->mm);
 	idr_destroy(&private->mem_idr);
 	idr_destroy(&private->syncsource_idr);
 
 	/* When using global pagetables, do not put global pagetable */
 	if (private->pagetable->name != KGSL_MMU_GLOBAL_PT)
 		kgsl_mmu_putpagetable(private->pagetable);
-
-
-	if (private->profile.md.gmuaddr) {
-		/*
-		 * This calls iommu_unmap(), which may take variable amount of time to
-		 * complete. So do this at the very end of process private cleanup, so that
-		 * this doesn't delay the clean up of rest of the process private resources.
-		 */
-		gmu_core_free_block(device, &private->profile.md);
-	}
 
 	kfree(private);
 }
@@ -1152,7 +1145,7 @@ static void _log_gpu_work_events(struct work_struct *work)
 
 static void kgsl_work_period_timer(struct timer_list *t)
 {
-	struct kgsl_device *device = kgsl_timer_container_of(device, t, work_period_timer);
+	struct kgsl_device *device = from_timer(device, t, work_period_timer);
 
 	queue_work(kgsl_driver.lockless_workqueue, &device->work_period_ws);
 }
@@ -1237,8 +1230,6 @@ static struct kgsl_process_private *kgsl_process_private_new(
 
 	private->fd_count = 1;
 	private->pid = cur_pid;
-	private->mm = current->mm;
-	mmgrab(current->mm);
 	get_task_comm(private->comm, current->group_leader);
 	private->cmdline = kstrdup_quotable_cmdline(current, GFP_KERNEL);
 
@@ -1261,7 +1252,6 @@ static struct kgsl_process_private *kgsl_process_private_new(
 		idr_destroy(&private->mem_idr);
 		idr_destroy(&private->syncsource_idr);
 		put_pid(private->pid);
-		mmdrop(private->mm);
 
 		kfree(private);
 		private = ERR_PTR(err);
@@ -1359,7 +1349,7 @@ static struct kgsl_process_private *kgsl_process_private_open(
 	 * private destroy is triggered but didn't complete. Retry creating
 	 * process private after sometime to allow previous destroy to complete.
 	 */
-	for (i = 0; (PTR_ERR_OR_ZERO(private) == -EEXIST) && (i < 1000); i++) {
+	for (i = 0; (PTR_ERR_OR_ZERO(private) == -EEXIST) && (i < 50); i++) {
 		usleep_range(10, 100);
 		private = _process_private_open(device);
 	}
@@ -3072,15 +3062,16 @@ static int kgsl_setup_anon_useraddr(struct kgsl_device *device, struct kgsl_page
 	entry->memdesc.ops = &kgsl_usermem_ops;
 
 	if (kgsl_memdesc_use_cpu_map(&entry->memdesc)) {
+
 		/* Register the address in the database */
 		ret = kgsl_mmu_set_svm_region(pagetable,
-			&entry->memdesc, (uint64_t) hostptr, (uint64_t) size);
+			(uint64_t) hostptr, (uint64_t) size);
 
 		/* if OOM, retry once after flushing lockless_workqueue */
 		if (ret == -ENOMEM) {
 			flush_workqueue(kgsl_driver.lockless_workqueue);
 			ret = kgsl_mmu_set_svm_region(pagetable,
-				&entry->memdesc, (uint64_t) hostptr, (uint64_t) size);
+				(uint64_t) hostptr, (uint64_t) size);
 		}
 
 		if (ret)
@@ -4646,12 +4637,6 @@ kgsl_mmap_memstore(struct file *file, struct kgsl_device *device,
 	vma->vm_ops = &kgsl_memstore_vm_ops;
 	vma->vm_file = file;
 
-	/*
-	 * We use vm_pgoff to identify the memstore at mmap time. It has a different meaning to
-	 * other kernel layers so reset it to 0.
-	 */
-	vma->vm_pgoff = 0;
-
 	return 0;
 }
 
@@ -4783,11 +4768,29 @@ static unsigned long _gpu_set_svm_region(struct kgsl_process_private *private,
 {
 	int ret;
 
-	ret = kgsl_mmu_set_svm_region(private->pagetable,  &entry->memdesc,
-		(uint64_t) addr, (uint64_t) size);
+	/*
+	 * Protect access to the gpuaddr here to prevent multiple vmas from
+	 * trying to map a SVM region at the same time
+	 */
+	spin_lock(&entry->memdesc.lock);
 
-	if (ret != 0)
+	if (entry->memdesc.gpuaddr) {
+		spin_unlock(&entry->memdesc.lock);
+		return (unsigned long) -EBUSY;
+	}
+
+	ret = kgsl_mmu_set_svm_region(private->pagetable, (uint64_t) addr,
+		(uint64_t) size);
+
+	if (ret != 0) {
+		spin_unlock(&entry->memdesc.lock);
 		return (unsigned long) ret;
+	}
+
+	entry->memdesc.gpuaddr = (uint64_t) addr;
+	spin_unlock(&entry->memdesc.lock);
+
+	entry->memdesc.pagetable = private->pagetable;
 
 	ret = kgsl_mmu_map(private->pagetable, &entry->memdesc);
 	if (ret) {
@@ -4801,9 +4804,9 @@ static unsigned long _gpu_set_svm_region(struct kgsl_process_private *private,
 	return addr;
 }
 
-unsigned long kgsl_get_align(struct kgsl_memdesc *memdesc)
+static unsigned long get_align(struct kgsl_mem_entry *entry)
 {
-	u32 bit = kgsl_memdesc_get_align(memdesc);
+	int bit = kgsl_memdesc_get_align(&entry->memdesc);
 
 	if (bit >= ilog2(SZ_2M))
 		return SZ_2M;
@@ -4812,7 +4815,7 @@ unsigned long kgsl_get_align(struct kgsl_memdesc *memdesc)
 	else if (bit >= ilog2(SZ_64K))
 		return SZ_64K;
 
-	return PAGE_SIZE;
+	return SZ_4K;
 }
 
 static unsigned long set_svm_area(struct file *file,
@@ -4844,7 +4847,7 @@ static unsigned long get_svm_unmapped_area(struct file *file,
 {
 	struct kgsl_device_private *dev_priv = file->private_data;
 	struct kgsl_process_private *private = dev_priv->process_priv;
-	unsigned long align = kgsl_get_align(&entry->memdesc);
+	unsigned long align = get_align(entry);
 	unsigned long ret, iova;
 	u64 start = 0, end = 0;
 	struct vm_area_struct *vma;
@@ -4962,9 +4965,6 @@ static int kgsl_mmap(struct file *file, struct vm_area_struct *vma)
 	struct kgsl_device *device = dev_priv->device;
 	uint64_t flags;
 	int ret;
-
-	if (vma->vm_mm != private->mm)
-		return -EACCES;
 
 	/* Handle leagacy behavior for memstore */
 
@@ -5295,14 +5295,10 @@ int kgsl_device_platform_probe(struct kgsl_device *device)
 	if (status)
 		return status;
 
-	status = gmu_core_init(device);
-	if (status)
-		goto error_gmu_core;
-
 	/* Can return -EPROBE_DEFER */
 	status = kgsl_pwrctrl_init(device);
 	if (status)
-		goto error_pwrctrl;
+		goto error;
 
 	device->events_worker = kthread_create_worker(0, "kgsl-events");
 
@@ -5346,9 +5342,7 @@ error_pwrctrl_close:
 		kthread_destroy_worker(device->events_worker);
 
 	kgsl_pwrctrl_close(device);
-error_pwrctrl:
-	gmu_core_close(device);
-error_gmu_core:
+error:
 	_unregister_device(device);
 	return status;
 }
@@ -5369,7 +5363,6 @@ void kgsl_device_platform_remove(struct kgsl_device *device)
 	kgsl_free_globals(device);
 
 	kgsl_pwrctrl_close(device);
-	gmu_core_close(device);
 
 	kgsl_device_debugfs_close(device);
 	_unregister_device(device);

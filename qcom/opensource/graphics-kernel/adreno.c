@@ -1285,8 +1285,6 @@ const char *hfi_feature_to_string(u32 feature)
 		return "DMS";
 	case HFI_FEATURE_AQE:
 		return "AQE";
-	case HFI_FEATURE_FAST_CONTEXT_DESTROY:
-		return "FAST_CONTEXT_DESTROY";
 	}
 	return "unknown";
 }
@@ -1478,18 +1476,6 @@ int adreno_device_probe(struct platform_device *pdev,
 		dev_err(device->dev, "failed to read gpu_debug_bus_bin nvmem cell\n");
 
 	device->debug_bus_bin = status;
-
-	status = adreno_read_fuse(pdev, "debugbus_en");
-	if (status < 0)
-		dev_err(device->dev, "failed to read debugbus_en nvmem cell\n");
-
-	device->debugbus_en = status;
-
-	status = adreno_read_fuse(pdev, "gpu_niden_en");
-	if (status < 0)
-		dev_err(device->dev, "failed to read gpu_niden_en nvmem cell\n");
-
-	device->gpu_niden_en = status;
 
 	adreno_read_soc_code(device);
 
@@ -2004,7 +1990,6 @@ static int adreno_open(struct adreno_device *adreno_dev)
 		goto err;
 
 	complete_all(&device->hwaccess_gate);
-	set_bit(ADRENO_DEVICE_FIRST_BOOT_DONE, &adreno_dev->priv);
 	kgsl_pwrctrl_change_state(device, KGSL_STATE_ACTIVE);
 	adreno_active_count_put(adreno_dev);
 
@@ -2782,8 +2767,7 @@ int adreno_set_constraint(struct kgsl_device *device,
 	if ((status == 0) &&
 		(context->id == device->pwrctrl.constraint.owner_id)) {
 		trace_kgsl_constraint(device, device->pwrctrl.constraint.type,
-			device->pwrctrl.active_pwrlevel, 0, 0,
-			device->pwrctrl.constraint.owner_id);
+					device->pwrctrl.active_pwrlevel, 0, 0);
 		device->pwrctrl.constraint.type = KGSL_CONSTRAINT_NONE;
 	}
 
@@ -3980,11 +3964,11 @@ static void adreno_set_thermal_index(struct kgsl_device *device)
 		ops->set_thermal_index(adreno_dev);
 }
 
-static bool adreno_is_first_boot_done(struct kgsl_device *device)
+static bool adreno_is_reset_recovery(struct kgsl_device *device)
 {
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
 
-	return test_bit(ADRENO_DEVICE_FIRST_BOOT_DONE, &adreno_dev->priv);
+	return test_bit(ADRENO_DEVICE_RESET_RECOVERY, &adreno_dev->priv);
 }
 
 static const struct kgsl_functable adreno_functable = {
@@ -4031,7 +4015,7 @@ static const struct kgsl_functable adreno_functable = {
 	.gmu_based_dcvs_pwr_ops = adreno_gmu_based_dcvs_pwr_ops,
 	.set_thermal_index = adreno_set_thermal_index,
 	.alloc_dcvs_profile_memory = adreno_alloc_dcvs_profile_memory,
-	.is_first_boot_done = adreno_is_first_boot_done,
+	.is_reset_recovery = adreno_is_reset_recovery,
 };
 
 static const struct component_master_ops adreno_ops = {

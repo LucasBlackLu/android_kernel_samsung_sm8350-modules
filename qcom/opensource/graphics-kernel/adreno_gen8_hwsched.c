@@ -220,7 +220,7 @@ static void gen8_hwsched_set_ctxt_record_vrb(struct adreno_device *adreno_dev)
 	gmu_core_set_vrb_register(device->gmu_core.vrb, VRB_CTXRECORD_TOTAL_SZ,
 		adreno_dev->total_ctxt_record_sz >> 10);
 	gmu_core_set_vrb_register(device->gmu_core.vrb, VRB_CTXRECORD_GMEM_SZ,
-		adreno_gmem_size(adreno_dev) >> 10);
+		adreno_dev->gpucore->gmem_size >> 10);
 
 	/* Populate size of AQE context record */
 	gmu_core_set_vrb_register(device->gmu_core.vrb, VRB_CTXRECORD_AQE_SZ,
@@ -364,38 +364,16 @@ gdsc_off:
 	return ret;
 }
 
-/* TSENSE work that is scheduled on the single-threaded wq */
-static void gen8_scm_gpu_tsense_work(struct work_struct *work)
-{
-	struct gen8_device *gen8_dev = container_of(work, struct gen8_device, tsense_work);
-	bool prev_state, req_state;
-
-	/* Check if we want to change the tsense state */
-	prev_state = gen8_dev->tsense_state;
-	req_state = READ_ONCE(gen8_dev->tsense_req_state);
-
-	if (req_state == prev_state)
-		return;
-
-	gen8_dev->tsense_state = req_state;
-	gen8_scm_gpu_tsense_default(&gen8_dev->adreno_dev, gen8_dev->tsense_state);
-}
-
-static void gen8_scm_gpu_tsense_update(struct adreno_device *adreno_dev, bool req_state)
-{
-	struct gen8_device *gen8_dev = container_of(adreno_dev, struct gen8_device, adreno_dev);
-
-	if (!gen8_dev->tsense_wq)
-		return;
-
-	WRITE_ONCE(gen8_dev->tsense_req_state, req_state);
-
-	queue_work(gen8_dev->tsense_wq, &gen8_dev->tsense_work);
-}
-
 static void gen8_scm_gpu_tsense_boot(struct adreno_device *adreno_dev)
 {
-	gen8_scm_gpu_tsense_update(adreno_dev, true);
+	struct gen8_device *gen8_dev = container_of(adreno_dev,
+					struct gen8_device, adreno_dev);
+
+	/* Cancel any pending TSENSE work that didn't run */
+	cancel_work_sync(&gen8_dev->tsense_work);
+
+	/* Set default tsense measurement window */
+	gen8_scm_gpu_tsense_default(adreno_dev, true);
 }
 
 static int gen8_hwsched_gmu_boot(struct adreno_device *adreno_dev)
@@ -478,9 +456,28 @@ gdsc_off:
 	return ret;
 }
 
+/* TSENSE suspend work can be done in parallel with GPU suspend */
+static void gen8_scm_gpu_tsense_suspend_work(struct work_struct *work)
+{
+	struct gen8_device *gen8_dev = container_of(work, struct gen8_device, tsense_work);
+
+	/* Set non-default tsense measurement window */
+	gen8_scm_gpu_tsense_default(&gen8_dev->adreno_dev, false);
+}
+
 static void gen8_scm_gpu_tsense_suspend(struct adreno_device *adreno_dev)
 {
-	gen8_scm_gpu_tsense_update(adreno_dev, false);
+	struct gen8_device *gen8_dev = container_of(adreno_dev,
+					struct gen8_device, adreno_dev);
+
+	if (!ADRENO_FEATURE(adreno_dev, ADRENO_TSENSE_DYNAMIC_PERIOD))
+		return;
+
+	/*
+	 * Schedule on the lockless workqueue instead of the kgsl workqueue
+	 * to avoid deadlocks with the device mutex
+	 */
+	queue_work(kgsl_driver.lockless_workqueue, &gen8_dev->tsense_work);
 }
 
 static int gen8_hwsched_notify_slumber(struct adreno_device *adreno_dev)
@@ -901,8 +898,6 @@ static int gen8_hwsched_first_boot(struct adreno_device *adreno_dev)
 		device->pwrctrl.last_stat_updated = ktime_get();
 	}
 
-	set_bit(ADRENO_DEVICE_FIRST_BOOT_DONE, &adreno_dev->priv);
-
 	kgsl_pwrctrl_set_state(device, KGSL_STATE_ACTIVE);
 
 	return 0;
@@ -976,6 +971,7 @@ static int gen8_hwsched_power_off(struct adreno_device *adreno_dev)
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct gen8_gmu_device *gmu = to_gen8_gmu(adreno_dev);
 	int ret = 0;
+	bool drain_cpu = false;
 
 	if (!test_bit(GMU_PRIV_GPU_STARTED, &gmu->flags))
 		return 0;
@@ -1000,12 +996,14 @@ static int gen8_hwsched_power_off(struct adreno_device *adreno_dev)
 no_gx_power:
 	kgsl_pwrctrl_irq(device, false);
 
+	/* Make sure GMU has sent all hardware fences to TxQueue */
+	if (check_inflight_hw_fences(adreno_dev))
+		drain_cpu = true;
+
 	gen8_hwsched_gmu_power_off(adreno_dev);
 
-	/*
-	 * Check if GMU has sent all hw fences to TxQueue and drain any un-sent hw fences via cpu
-	 */
-	if (check_inflight_hw_fences(adreno_dev))
+	/* Now that we are sure that GMU is powered off, drain pending fences */
+	if (drain_cpu)
 		drain_hw_fences_cpu(adreno_dev);
 
 	adreno_hwsched_unregister_contexts(adreno_dev);
@@ -1249,7 +1247,7 @@ static int gen8_hwsched_pm_suspend(struct adreno_device *adreno_dev)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct gen8_gmu_device *gmu = to_gen8_gmu(adreno_dev);
-	int ret, active_count;
+	int ret;
 
 	if (test_bit(GMU_PRIV_PM_SUSPEND, &gmu->flags))
 		return 0;
@@ -1259,16 +1257,6 @@ static int gen8_hwsched_pm_suspend(struct adreno_device *adreno_dev)
 	ret = adreno_hwsched_drain_and_idle(adreno_dev);
 	if (ret)
 		goto err;
-
-	active_count = atomic_read(&device->active_cnt);
-
-	if (active_count > 0) {
-		ret = -ETIMEDOUT;
-		dev_err_ratelimited(GMU_PDEV_DEV(device),
-			"Aborting suspend because of active count:%d\n",
-			active_count);
-		goto err;
-	}
 
 	gen8_hwsched_power_off(adreno_dev);
 
@@ -1985,26 +1973,7 @@ static ssize_t gpu_load_show(struct kobject *kobj, struct kobj_attribute *attr,
 	return scnprintf(buf, PAGE_SIZE, "%u\n", busy_perc);
 }
 
-static ssize_t gpu_maxclk_constraints_show(struct kobject *kobj, struct kobj_attribute *attr,
-		char *buf)
-{
-	struct adreno_hwsched *hwsched = container_of(kobj, struct adreno_hwsched, dcvs_kobj);
-	struct adreno_device *adreno_dev = container_of(hwsched, struct adreno_device, hwsched);
-	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
-	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
-	u32 thermal_max_pwrlevel = max_t(u32, READ_ONCE(pwr->thermal_pwrlevel),
-							READ_ONCE(pwr->pmqos_max_pwrlevel));
-	u32 aggregated_max_pwrlevel = max_t(u32, thermal_max_pwrlevel, pwr->aggr_max_pwrlevel);
-
-	return scnprintf(buf, PAGE_SIZE,
-			"gpuclk: %lu\naggregated_max_gpuclk: %u\nthermal_gpuclk: %u\n",
-			kgsl_pwrctrl_active_freq(&device->pwrctrl),
-			pwr->pwrlevels[aggregated_max_pwrlevel].gpu_freq,
-			pwr->pwrlevels[thermal_max_pwrlevel].gpu_freq);
-}
-
 DCVS_SYSFS_RO(aggregated_max_gpuclk);
-DCVS_SYSFS_RO(gpu_maxclk_constraints);
 DCVS_SYSFS_RO(dcvs_tunables_default);
 DCVS_SYSFS_RO(dcvs_tunables_cur);
 DCVS_SYSFS_RO(gpu_load);
@@ -2014,7 +1983,6 @@ static struct attribute *dcvs_attrs[] = {
 	&dcvs_attr_dcvs_tunables_default.attr,
 	&dcvs_attr_dcvs_tunables_cur.attr,
 	&dcvs_attr_gpu_load.attr,
-	&dcvs_attr_gpu_maxclk_constraints.attr,
 	NULL,
 };
 
@@ -2076,7 +2044,6 @@ const struct adreno_hwsched_ops gen8_hwsched_ops = {
 	.preempt_count = gen8_hwsched_preempt_count_get,
 	.preempt_info = gen8_hwsched_preempt_info_get,
 	.create_hw_fence = gen8_hwsched_create_hw_fence,
-	.context_priority_update = gen8_hwsched_context_priority_update,
 	.set_dcvs_profile = gen8_hwsched_set_dcvs_profile,
 };
 
@@ -2130,18 +2097,8 @@ int gen8_hwsched_probe(struct platform_device *pdev,
 	for (i = 0; i < GPU_TUNING_KEY_MAX; i++)
 		adreno_dev->hwsched.sysfs_dcvs_tunables[i].value = GPU_DCVS_TUNING_INVALID_VALUE;
 
-	/* Initialize the TSENSE work that is done when GPU is started or suspended */
-	INIT_WORK(&gen8_dev->tsense_work, gen8_scm_gpu_tsense_work);
-	if (ADRENO_FEATURE(adreno_dev, ADRENO_TSENSE_DYNAMIC_PERIOD)) {
-
-		/*
-		 * Create a single-threaded workqueue to ensure tsense_work
-		 * does not block other driver work.
-		 */
-		gen8_dev->tsense_wq = create_freezable_workqueue("adreno_tsense_wq");
-		if (!gen8_dev->tsense_wq)
-			dev_warn(device->dev, "Unable to create adreno_tsense_wq\n");
-	}
+	/* Initialize the TSENSE suspend work that is done at GPU suspend */
+	INIT_WORK(&gen8_dev->tsense_work, gen8_scm_gpu_tsense_suspend_work);
 
 	gmu_dev = GMU_PDEV_DEV(device);
 	WARN_ON(kobject_init_and_add(&adreno_dev->hwsched.tunables_kobj, &ktype_tunables,
@@ -2151,18 +2108,6 @@ int gen8_hwsched_probe(struct platform_device *pdev,
 				&gmu_dev->kobj, "dcvs"));
 
 	return ret;
-}
-
-void gen8_hwsched_remove(struct adreno_device *adreno_dev)
-{
-	struct gen8_device *gen8_dev = container_of(adreno_dev,
-					struct gen8_device, adreno_dev);
-
-	if (gen8_dev->tsense_wq) {
-		flush_workqueue(gen8_dev->tsense_wq);
-		destroy_workqueue(gen8_dev->tsense_wq);
-		gen8_dev->tsense_wq = NULL;
-	}
 }
 
 int gen8_hwsched_add_to_minidump(struct adreno_device *adreno_dev)

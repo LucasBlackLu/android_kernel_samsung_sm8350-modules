@@ -354,32 +354,27 @@ static size_t _iopgtbl_map_sg(struct kgsl_iommu_pt *pt, u64 gpuaddr,
 	return mapped;
 }
 
-static void kgsl_iommu_send_tlb_hint(struct kgsl_mmu *mmu, u32 tlb_hint)
+static void kgsl_iommu_send_tlb_hint(struct kgsl_mmu *mmu, bool hint)
 {
 	struct kgsl_device *device = KGSL_MMU_DEVICE(mmu);
 	struct kgsl_iommu *iommu = &mmu->iommu;
-	bool skip_tlb_mgnt = tlb_hint & KGSL_MMU_TLB_HINT_SKIP_MGNT;
-	bool skip_tlb_flush = tlb_hint & KGSL_MMU_TLB_HINT_SKIP_FLUSH;
 
 	/*
 	 * Send skip TLB hints for user context, LPAC context, and GMU domains
 	 * to the SMMU driver to skip TLB operations during slumber. This will
 	 * help avoid unnecessary CX GDSC toggling.
 	 */
-	qcom_skip_tlb_management(&iommu->user_context.pdev->dev,
-		skip_tlb_mgnt);
+	qcom_skip_tlb_management(&iommu->user_context.pdev->dev, hint);
 	if (iommu->lpac_context.domain)
-		qcom_skip_tlb_management(&iommu->lpac_context.pdev->dev,
-			skip_tlb_mgnt);
+		qcom_skip_tlb_management(&iommu->lpac_context.pdev->dev, hint);
 	if (device->gmu_core.domain)
-		qcom_skip_tlb_management(&device->gmu_core.pdev->dev,
-			skip_tlb_mgnt);
+		qcom_skip_tlb_management(&device->gmu_core.pdev->dev, hint);
 	/*
 	 * TLB operations are skipped during slumber. Incase CX doesn't
 	 * go down, it can result in incorrect translations due to stale
 	 * TLB entries. Flush TLB before boot up to ensure fresh start.
 	 */
-	if (!skip_tlb_mgnt && !skip_tlb_flush)
+	if (!hint)
 		kgsl_iommu_flush_tlb(mmu);
 }
 
@@ -424,13 +419,11 @@ static size_t _iopgtbl_map_page_to_range(struct kgsl_iommu_pt *pt,
 		struct page *page, u64 gpuaddr, size_t range, int prot)
 {
 	struct io_pgtable_ops *ops = pt->pgtbl_ops;
-	size_t mapped = 0;
+	size_t mapped = 0, map_size = 0;
 	u64 addr = gpuaddr;
 	int ret;
 
 	while (range) {
-		size_t map_size = 0;
-
 		ret = ops->map_pages(ops, addr, page_to_phys(page), PAGE_SIZE,
 				     1, prot, GFP_KERNEL, &map_size);
 		if (ret) {
@@ -2133,9 +2126,17 @@ static int _remove_gpuaddr(struct kgsl_pagetable *pagetable,
 }
 
 static int _insert_gpuaddr(struct kgsl_pagetable *pagetable,
-		uint64_t gpuaddr, uint64_t size, struct kgsl_iommu_addr_entry *new)
+		uint64_t gpuaddr, uint64_t size)
 {
 	struct rb_node **node, *parent = NULL;
+	struct kgsl_iommu_addr_entry *new =
+		kmem_cache_alloc(addr_entry_cache, GFP_ATOMIC);
+
+	if (new == NULL)
+		return -ENOMEM;
+
+	new->base = gpuaddr;
+	new->size = size;
 
 	node = &pagetable->rbtree.rb_node;
 
@@ -2152,6 +2153,7 @@ static int _insert_gpuaddr(struct kgsl_pagetable *pagetable,
 		else {
 			/* Duplicate entry */
 			WARN_RATELIMIT(1, "duplicate gpuaddr: 0x%llx\n", gpuaddr);
+			kmem_cache_free(addr_entry_cache, new);
 			return -EEXIST;
 		}
 	}
@@ -2361,33 +2363,15 @@ static bool iommu_addr_in_svm_ranges(struct kgsl_pagetable *pagetable,
 }
 
 static int kgsl_iommu_set_svm_region(struct kgsl_pagetable *pagetable,
-		struct kgsl_memdesc *memdesc, uint64_t gpuaddr, uint64_t size)
+		uint64_t gpuaddr, uint64_t size)
 {
 	int ret = -ENOMEM;
 	struct rb_node *node;
-	struct kgsl_iommu_addr_entry *new;
 
 	/* Make sure the requested address doesn't fall out of SVM range */
 	if (!iommu_addr_in_svm_ranges(pagetable, gpuaddr, size))
 		return -ENOMEM;
 
-	new = kmem_cache_alloc(addr_entry_cache, GFP_KERNEL);
-	if (!new)
-		return -ENOMEM;
-
-	new->base = gpuaddr;
-	new->size = size;
-
-	/*
-	 * Protect access to the gpuaddr here to prevent multiple vmas from
-	 * trying to map a SVM region at the same time
-	 */
-	mutex_lock(&memdesc->lock);
-	if (memdesc->gpuaddr) {
-		mutex_unlock(&memdesc->lock);
-		kmem_cache_free(addr_entry_cache, new);
-		return -EBUSY;
-	}
 	spin_lock(&pagetable->lock);
 	node = pagetable->rbtree.rb_node;
 
@@ -2407,20 +2391,9 @@ static int kgsl_iommu_set_svm_region(struct kgsl_pagetable *pagetable,
 			goto out;
 	}
 
-	ret = _insert_gpuaddr(pagetable, gpuaddr, size, new);
-
+	ret = _insert_gpuaddr(pagetable, gpuaddr, size);
 out:
 	spin_unlock(&pagetable->lock);
-
-	if (ret) {
-		mutex_unlock(&memdesc->lock);
-		kmem_cache_free(addr_entry_cache, new);
-		return ret;
-	}
-
-	memdesc->gpuaddr = gpuaddr;
-	memdesc->pagetable = pagetable;
-	mutex_unlock(&memdesc->lock);
 	return ret;
 }
 
@@ -2430,29 +2403,20 @@ static int get_gpuaddr(struct kgsl_pagetable *pagetable,
 {
 	u64 addr;
 	int ret;
-	struct kgsl_iommu_addr_entry *new = kmem_cache_alloc(addr_entry_cache, GFP_KERNEL);
-
-	if (!new)
-		return -ENOMEM;
 
 	spin_lock(&pagetable->lock);
 	addr = _get_unmapped_area(pagetable, start, end, size, align);
 	if (addr == (u64) -ENOMEM) {
 		spin_unlock(&pagetable->lock);
-		kmem_cache_free(addr_entry_cache, new);
 		return -ENOMEM;
 	}
 
-	new->base = addr;
-	new->size = size;
-	ret = _insert_gpuaddr(pagetable, addr, size, new);
+	ret = _insert_gpuaddr(pagetable, addr, size);
 	spin_unlock(&pagetable->lock);
 
 	if (ret == 0) {
 		memdesc->gpuaddr = addr;
 		memdesc->pagetable = pagetable;
-	} else {
-		kmem_cache_free(addr_entry_cache, new);
 	}
 
 	return ret;
@@ -2473,7 +2437,8 @@ static int kgsl_iommu_get_gpuaddr(struct kgsl_pagetable *pagetable,
 
 	size = kgsl_memdesc_footprint(memdesc);
 
-	align = kgsl_get_align(memdesc);
+	align = max_t(uint64_t, 1 << kgsl_memdesc_get_align(memdesc),
+			PAGE_SIZE);
 
 	if (memdesc->flags & KGSL_MEMFLAGS_FORCE_32BIT) {
 		start = pagetable->compat_va_start;

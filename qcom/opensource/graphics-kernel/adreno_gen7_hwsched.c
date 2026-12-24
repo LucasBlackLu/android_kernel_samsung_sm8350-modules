@@ -780,8 +780,6 @@ static int gen7_hwsched_first_boot(struct adreno_device *adreno_dev)
 
 	device->pwrctrl.last_stat_updated = ktime_get();
 
-	set_bit(ADRENO_DEVICE_FIRST_BOOT_DONE, &adreno_dev->priv);
-
 	kgsl_pwrctrl_set_state(device, KGSL_STATE_ACTIVE);
 
 	return 0;
@@ -855,6 +853,7 @@ static int gen7_hwsched_power_off(struct adreno_device *adreno_dev)
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct gen7_gmu_device *gmu = to_gen7_gmu(adreno_dev);
 	int ret = 0;
+	bool drain_cpu = false;
 
 	if (!test_bit(GMU_PRIV_GPU_STARTED, &gmu->flags))
 		return 0;
@@ -879,12 +878,14 @@ static int gen7_hwsched_power_off(struct adreno_device *adreno_dev)
 no_gx_power:
 	kgsl_pwrctrl_irq(device, false);
 
+	/* Make sure GMU has sent all hardware fences to TxQueue */
+	if (check_inflight_hw_fences(adreno_dev))
+		drain_cpu = true;
+
 	gen7_hwsched_gmu_power_off(adreno_dev);
 
-	/*
-	 *  Check if GMU has sent all hw fences to TxQueue and drain any un-sent hw fences via cpu
-	 */
-	if (check_inflight_hw_fences(adreno_dev))
+	/* Now that we are sure that GMU is powered off, drain pending fences */
+	if (drain_cpu)
 		drain_hw_fences_cpu(adreno_dev);
 
 	adreno_hwsched_unregister_contexts(adreno_dev);
@@ -1130,7 +1131,7 @@ static int gen7_hwsched_pm_suspend(struct adreno_device *adreno_dev)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct gen7_gmu_device *gmu = to_gen7_gmu(adreno_dev);
-	int ret, active_count;
+	int ret;
 
 	if (test_bit(GMU_PRIV_PM_SUSPEND, &gmu->flags))
 		return 0;
@@ -1140,16 +1141,6 @@ static int gen7_hwsched_pm_suspend(struct adreno_device *adreno_dev)
 	ret = adreno_hwsched_drain_and_idle(adreno_dev);
 	if (ret)
 		goto err;
-
-	active_count = atomic_read(&device->active_cnt);
-
-	if (active_count > 0) {
-		ret = -ETIMEDOUT;
-		dev_err_ratelimited(GMU_PDEV_DEV(device),
-			"Aborting suspend because of active count:%d\n",
-			active_count);
-		goto err;
-	}
 
 	gen7_hwsched_power_off(adreno_dev);
 

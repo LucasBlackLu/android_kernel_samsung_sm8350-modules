@@ -523,13 +523,13 @@ static vm_fault_t kgsl_paged_vmfault(struct kgsl_memdesc *memdesc,
 {
 	int pgoff, ret;
 	struct page *page;
-	u64 offset = ((u64)vma->vm_pgoff << PAGE_SHIFT) + (vmf->address - vma->vm_start);
+	unsigned int offset = vmf->address - vma->vm_start;
 
 	if (offset >= memdesc->size)
 		return VM_FAULT_SIGBUS;
 
 	pgoff = offset >> PAGE_SHIFT;
-	mutex_lock(&memdesc->lock);
+	spin_lock(&memdesc->lock);
 
 	if (memdesc->pages[pgoff]) {
 		page = memdesc->pages[pgoff];
@@ -540,7 +540,7 @@ static vm_fault_t kgsl_paged_vmfault(struct kgsl_memdesc *memdesc,
 
 		/* We are here because page was reclaimed */
 		SET_FLAG(KGSL_MEMDESC_SKIP_RECLAIM, &memdesc->priv);
-		mutex_unlock(&memdesc->lock);
+		spin_unlock(&memdesc->lock);
 
 		page = shmem_read_mapping_page_gfp(
 			memdesc->shmem_filp->f_mapping, pgoff,
@@ -554,14 +554,14 @@ static vm_fault_t kgsl_paged_vmfault(struct kgsl_memdesc *memdesc,
 		 * Update the pages array only if the page was
 		 * not already brought back.
 		 */
-		mutex_lock(&memdesc->lock);
+		spin_lock(&memdesc->lock);
 		if (!memdesc->pages[pgoff]) {
 			memdesc->pages[pgoff] = page;
 			atomic_dec(&priv->unpinned_page_count);
 			get_page(page);
 		}
 	}
-	mutex_unlock(&memdesc->lock);
+	spin_unlock(&memdesc->lock);
 
 	ret = vmf_insert_page(vma, vmf->address, page);
 	put_page(page);
@@ -837,7 +837,7 @@ void kgsl_memdesc_init(struct kgsl_device *device,
 		kgsl_memdesc_get_align(memdesc), ilog2(PAGE_SIZE));
 	kgsl_memdesc_set_align(memdesc, align);
 
-	mutex_init(&memdesc->lock);
+	spin_lock_init(&memdesc->lock);
 	idr_init(&memdesc->vma_idr);
 }
 
@@ -1130,21 +1130,15 @@ static void kgsl_shmem_fill_page(void *ptr,
 	if (IS_ERR_OR_NULL(memdesc) || order)
 		return;
 
-	mutex_lock(&memdesc->lock);
 	if (list_empty(&memdesc->shmem_page_list)) {
 		int ret = kgsl_shmem_alloc_pages(memdesc);
 
-		if (ret <= 0) {
-			mutex_unlock(&memdesc->lock);
+		if (ret <= 0)
 			return;
-		}
 	}
 
-	if (!list_empty(&memdesc->shmem_page_list)) {
-		*folio = list_first_entry(&memdesc->shmem_page_list, struct folio, lru);
-		list_del(&(*folio)->lru);
-	}
-	mutex_unlock(&memdesc->lock);
+	*folio = list_first_entry(&memdesc->shmem_page_list, struct folio, lru);
+	list_del(&(*folio)->lru);
 }
 #else
 static void kgsl_shmem_fill_page(void *ptr,
@@ -1155,21 +1149,15 @@ static void kgsl_shmem_fill_page(void *ptr,
 	if (IS_ERR_OR_NULL(memdesc))
 		return;
 
-	mutex_lock(&memdesc->lock);
 	if (list_empty(&memdesc->shmem_page_list)) {
 		int ret = kgsl_shmem_alloc_pages(memdesc);
 
-		if (ret <= 0) {
-			mutex_unlock(&memdesc->lock);
+		if (ret <= 0)
 			return;
-		}
 	}
 
-	if (!list_empty(&memdesc->shmem_page_list)) {
-		*folio = list_first_entry(&memdesc->shmem_page_list, struct folio, lru);
-		list_del(&(*folio)->lru);
-	}
-	mutex_unlock(&memdesc->lock);
+	*folio = list_first_entry(&memdesc->shmem_page_list, struct folio, lru);
+	list_del(&(*folio)->lru);
 }
 #endif
 
@@ -1310,21 +1298,14 @@ static void kgsl_free_page(struct kgsl_memdesc *memdesc, struct page *p)
 
 void kgsl_memdesc_pagelist_cleanup(struct file *shmem_filp, struct kgsl_memdesc *memdesc)
 {
-	struct page *p, *tmp;
-	LIST_HEAD(page_list);
-
 	if (!shmem_filp)
 		return;
 
-	/* Detach page list under lock, free pages outside the lock */
-	mutex_lock(&memdesc->lock);
-	list_replace_init(&memdesc->shmem_page_list, &page_list);
-	memdesc->shmem_pages = 0;
-	mutex_unlock(&memdesc->lock);
+	while (!list_empty(&memdesc->shmem_page_list)) {
+		struct page *page = list_first_entry(&memdesc->shmem_page_list, struct page, lru);
 
-	list_for_each_entry_safe(p, tmp, &page_list, lru) {
-		list_del(&p->lru);
-		put_page(p);
+		list_del(&page->lru);
+		put_page(page);
 	}
 }
 
@@ -1509,20 +1490,10 @@ static int _kgsl_alloc_pages(struct kgsl_memdesc *memdesc,
 {
 	int count = 0;
 	int npages = memdesc->size >> PAGE_SHIFT;
-	struct page **local;
-	size_t size;
+	struct page **local = kvcalloc(npages, sizeof(*local), GFP_KERNEL);
 	u32 page_size, align;
 	u64 len = memdesc->size;
 	bool memwq_flush_done = false;
-
-	if (check_mul_overflow((size_t)npages, sizeof(*local), &size))
-		return -ENOMEM;
-
-	/* Use vzalloc for large arrays to avoid high-order kmalloc pressure */
-	if (size > PAGE_SIZE)
-		local = vzalloc(size);
-	else
-		local = kcalloc(npages, sizeof(*local), GFP_KERNEL);
 
 	if (!local)
 		return -ENOMEM;

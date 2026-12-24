@@ -16,6 +16,9 @@ endif
 ifeq ($(CONFIG_ARCH_WAIPIO), y)
 	include $(KGSL_PATH)/config/gki_waipiodisp.conf
 endif
+ifneq ($(filter y,$(CONFIG_ARCH_LAHAINA) $(CONFIG_ARCH_YUPIK)),)
+	include $(KGSL_PATH)/config/lahaina_consolidate_gpuconf
+endif
 ifeq ($(CONFIG_ARCH_KALAMA), y)
 	include $(KGSL_PATH)/config/gki_kalama.conf
 endif

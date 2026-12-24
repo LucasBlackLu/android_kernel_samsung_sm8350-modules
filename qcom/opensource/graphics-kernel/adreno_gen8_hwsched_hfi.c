@@ -270,8 +270,7 @@ static bool log_gpu_fault(struct adreno_device *adreno_dev)
 	struct hfi_context_bad_cmd *cmd = adreno_dev->hwsched.ctxt_bad;
 
 	/* Return false for non fatal errors */
-	if ((cmd->error != GMU_UCHE_OOB_ACCESS) &&
-		adreno_hwsched_log_nonfatal_gpu_fault(adreno_dev, gmu_pdev_dev, cmd->error))
+	if (adreno_hwsched_log_nonfatal_gpu_fault(adreno_dev, gmu_pdev_dev, cmd->error))
 		return false;
 
 	switch (cmd->error) {
@@ -530,12 +529,6 @@ static bool log_gpu_fault(struct adreno_device *adreno_dev)
 	case GMU_CP_DDEBV_SW_FAULT_ERROR:
 		handle_sw_fault(adreno_dev, "DDE BV", KEY_CP_DDEBV_SW_FAULT);
 		break;
-	case GMU_DBGC_INTR_ERROR:
-		dev_crit_ratelimited(gmu_pdev_dev, "DBGC error interrupt\n");
-		break;
-	case GMU_UCHE_OOB_ACCESS:
-		dev_crit_ratelimited(gmu_pdev_dev, "UCHE: Out of bounds access\n");
-		break;
 	case GMU_CP_UNKNOWN_ERROR:
 		fallthrough;
 	default:
@@ -683,12 +676,8 @@ static void gen8_process_syncobj_query_work(struct kthread_work *work)
 	struct cmd_list_obj *obj;
 	bool missing = true;
 
-	kgsl_mutex_lock(&hwsched->mutex);
+	mutex_lock(&hwsched->mutex);
 	kgsl_mutex_lock(&device->mutex);
-
-	/* If context is bad, we don't care about the sync object query */
-	if (kgsl_context_is_bad(context))
-		goto unlock;
 
 	list_for_each_entry(obj, &hwsched->cmd_list, node) {
 		struct kgsl_drawobj *drawobj = obj->drawobj;
@@ -722,9 +711,8 @@ static void gen8_process_syncobj_query_work(struct kthread_work *work)
 		}
 	}
 
-unlock:
 	kgsl_mutex_unlock(&device->mutex);
-	kgsl_mutex_unlock(&hwsched->mutex);
+	mutex_unlock(&hwsched->mutex);
 
 	kgsl_context_put(context);
 	kfree(query_work);
@@ -952,7 +940,7 @@ static void gen8_defer_hw_fence_work(struct kthread_work *work)
 	 * Grab the dispatcher and device mutex as we don't want to race with concurrent fault
 	 * recovery
 	 */
-	kgsl_mutex_lock(&adreno_dev->hwsched.mutex);
+	mutex_lock(&adreno_dev->hwsched.mutex);
 	kgsl_mutex_lock(&device->mutex);
 
 	spin_lock(&hwf->lock);
@@ -981,7 +969,7 @@ static void gen8_defer_hw_fence_work(struct kthread_work *work)
 
 unlock:
 	kgsl_mutex_unlock(&device->mutex);
-	kgsl_mutex_unlock(&adreno_dev->hwsched.mutex);
+	mutex_unlock(&adreno_dev->hwsched.mutex);
 }
 
 static int _check_hw_fence_ack_failure(struct kgsl_device *device, u32 *result)
@@ -1069,36 +1057,6 @@ int gen8_hwsched_process_f2h_platform_msg(struct adreno_device *adreno_dev, u32 
 	return 0;
 }
 
-static void gen8_handle_ctx_priority_update_done(struct adreno_device *adreno_dev, u32 *rcvd)
-{
-	struct hfi_context_priority_update_done_cmd *cmd =
-		(struct hfi_context_priority_update_done_cmd *)rcvd;
-	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
-	struct kgsl_context *context = NULL;
-	struct adreno_context *drawctxt;
-	int ret;
-
-	read_lock(&device->context_lock);
-	context = idr_find(&device->context_idr, cmd->ctxt_id);
-	ret = _kgsl_context_get(context);
-	read_unlock(&device->context_lock);
-
-	if (!ret)
-		return;
-
-	drawctxt = ADRENO_CONTEXT(context);
-
-	spin_lock(&drawctxt->lock);
-	context->priority = cmd->new_ctx_pri;
-	context->flags = (context->flags & ~KGSL_CONTEXT_PRIORITY_MASK) |
-		((cmd->new_ctx_pri << KGSL_CONTEXT_PRIORITY_SHIFT) &
-		KGSL_CONTEXT_PRIORITY_MASK);
-	drawctxt->pending_ctx_pri = 0;
-	spin_unlock(&drawctxt->lock);
-
-	kgsl_context_put(context);
-}
-
 void gen8_hwsched_process_msgq(struct adreno_device *adreno_dev)
 {
 	struct gen8_gmu_device *gmu = to_gen8_gmu(adreno_dev);
@@ -1151,9 +1109,6 @@ void gen8_hwsched_process_msgq(struct adreno_device *adreno_dev)
 			break;
 		case F2H_MSG_SYNCOBJ_QUERY:
 			gen8_trigger_syncobj_query(adreno_dev, rcvd);
-			break;
-		case F2H_MSG_CONTEXT_PRI_UPDATE_DONE:
-			gen8_handle_ctx_priority_update_done(adreno_dev, rcvd);
 			break;
 		case F2H_MSG_GMU_CNTR_RELEASE: {
 			struct hfi_gmu_cntr_release_cmd *cmd =
@@ -1287,20 +1242,16 @@ static int check_ack_failure(struct adreno_device *adreno_dev,
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	u64 ticks = gpudev->read_alwayson(adreno_dev);
 
-	if (ack->results[2] == 0)
+	if (ack->results[2] != 0xffffffff)
 		return 0;
 
 	dev_err(GMU_PDEV_DEV(device),
-		"ACK error: sender id %d seqnum %d ret 0x%x\n",
+		"ACK error: sender id %d seqnum %d\n",
 		MSG_HDR_GET_ID(ack->sent_hdr),
-		MSG_HDR_GET_SEQNUM(ack->sent_hdr),
-		ack->results[2]);
+		MSG_HDR_GET_SEQNUM(ack->sent_hdr));
 
-	/* GMU fatal error, trigger force a panic */
-	if (ack->results[2] == 0xffffffff)
-		KGSL_GMU_CORE_FORCE_PANIC(device->gmu_core.gf_panic,
-					GMU_PDEV(device), ticks, GMU_FAULT_HFI_ACK);
-
+	KGSL_GMU_CORE_FORCE_PANIC(device->gmu_core.gf_panic,
+				GMU_PDEV(device), ticks, GMU_FAULT_HFI_ACK);
 	return -EINVAL;
 }
 
@@ -1808,28 +1759,6 @@ static int gen8_hfi_send_soft_reset_feature_ctrl(struct adreno_device *adreno_de
 	return gen8_hfi_send_feature_ctrl(adreno_dev, HFI_FEATURE_SOFT_RESET, 1, 0);
 }
 
-static int gen8_hfi_send_fast_context_destroy_feature_ctrl(struct adreno_device *adreno_dev)
-{
-	int ret;
-
-	if (!ADRENO_FEATURE(adreno_dev, ADRENO_GMU_FAST_CONTEXT_DESTROY))
-		return 0;
-
-	if (!gmu_core_capabilities_enabled(&KGSL_DEVICE(adreno_dev)->gmu_core.platform_caps,
-					   FAC_FAST_CONTEXT_DESTROY))
-		return 0;
-
-	/*
-	 * Enable the fast context destroy optimization if requested by the static
-	 * feature flag and if the capability is supported by the GMU.
-	 */
-	ret = gen8_hfi_send_feature_ctrl(adreno_dev, HFI_FEATURE_FAST_CONTEXT_DESTROY, 1, 0);
-	if (!ret)
-		set_bit(ADRENO_DEVICE_FAST_CONTEXT_DESTROY, &adreno_dev->priv);
-
-	return ret;
-}
-
 static void gen8_spin_idle_debug_lpac(struct adreno_device *adreno_dev,
 				const char *str)
 {
@@ -2331,32 +2260,13 @@ static void warmboot_init_message_record_bitmask(struct adreno_device *adreno_de
 static int gen8_hfi_send_thermal_feature_ctrl(struct adreno_device *adreno_dev)
 {
 	const struct adreno_gen8_core *gen8_core = to_gen8_core(adreno_dev);
-	struct hfi_therm_profile_ctrl *therm;
-	const struct therm_tsens_en_cfg *tsens_en_cfg;
+	const struct hfi_therm_profile_ctrl *therm = gen8_core->therm_profile;
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	static struct hfi_thermaltable_cmd cmd = {0};
-	u32 tsens_en_bits;
 	int ret;
 
-	if (!test_bit(GMU_THERMAL_MITIGATION, &device->gmu_core.flags) ||
-	    !gen8_core->therm_cfg || !gen8_core->therm_cfg->therm ||
-	    !gen8_core->therm_cfg->tsens_en_cfg)
+	if (!test_bit(GMU_THERMAL_MITIGATION, &device->gmu_core.flags) || !therm)
 		return 0;
-
-	therm = gen8_core->therm_cfg->therm;
-	tsens_en_cfg = gen8_core->therm_cfg->tsens_en_cfg;
-
-	tsens_en_bits = (tsens_en_cfg->tsens_sl_cnt *
-				gen8_get_num_slices(adreno_dev)) + tsens_en_cfg->tsens_us_cnt;
-
-	/* Maximum temperature sensors supported */
-	if (tsens_en_bits >= 32) {
-		dev_crit_ratelimited(device->dev,
-				"Invalid temperature sensor count %u\n", tsens_en_bits);
-		return -EINVAL;
-	}
-	/* Set a bit for each temperature sensor */
-	therm->tsens_en = BIT(tsens_en_bits) - 1;
 
 	ret = gen8_hfi_send_feature_ctrl(adreno_dev, HFI_FEATURE_THERMAL, 1, 0);
 	if (ret)
@@ -2478,7 +2388,7 @@ static int gen8_hwsched_build_dcvs_table(struct adreno_device *adreno_dev)
 	return 0;
 }
 
-static int gen8_hwsched_build_gmu_scaling_table(struct adreno_device *adreno_dev)
+static u32 gen8_hwsched_build_gmu_scaling_table(struct adreno_device *adreno_dev)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct gmu_core_device *gmu_core = &device->gmu_core;
@@ -2494,8 +2404,11 @@ static int gen8_hwsched_build_gmu_scaling_table(struct adreno_device *adreno_dev
 	u32 size_table_dwords = (sizeof(*cmd) >> 2) + size_first_entry_dwords +
 				size_second_entry_dwords;
 
-	/* Return early if the scaling table is already generated */
-	if (gmu->gmu_scaling_cmdbuf)
+	/*
+	 * Return early if the scaling table is already generated or if the ddr threshold
+	 * to scale is not set for the target
+	 */
+	if (gmu->gmu_scaling_cmdbuf || !gmu_core->perf_ddr_bw[0])
 		return 0;
 
 	/*
@@ -2578,7 +2491,6 @@ static int gen8_hfi_send_gmu_dcvs_req(struct adreno_device *adreno_dev)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct gen8_gmu_device *gmu = to_gen8_gmu(adreno_dev);
-	struct gmu_core_device *gmu_core = &device->gmu_core;
 	struct hfi_table_cmd *cmd;
 	int ret;
 
@@ -2600,10 +2512,6 @@ static int gen8_hfi_send_gmu_dcvs_req(struct adreno_device *adreno_dev)
 	if (ret)
 		return ret;
 
-	/* Do not scale gmu if perf_ddr_bw is not configured */
-	if (!gmu_core->perf_ddr_bw[0])
-		return 0;
-
 	ret = gen8_hwsched_build_gmu_scaling_table(adreno_dev);
 	if (ret)
 		return ret;
@@ -2612,10 +2520,51 @@ static int gen8_hfi_send_gmu_dcvs_req(struct adreno_device *adreno_dev)
 	return gen8_hfi_send_generic_req(adreno_dev, cmd, MSG_HDR_GET_SIZE(cmd->hdr) << 2);
 }
 
-static int gen8_hwsched_feature_ctrl(struct adreno_device *adreno_dev)
+int gen8_hwsched_hfi_start(struct adreno_device *adreno_dev)
 {
+	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+	struct gmu_core_device *gmu_core = &device->gmu_core;
 	struct gen8_gmu_device *gmu = to_gen8_gmu(adreno_dev);
+	struct pending_cmd ack = {0};
 	int ret;
+
+	reset_hfi_queues(adreno_dev);
+
+	ret = gen8_gmu_hfi_start(adreno_dev);
+	if (ret)
+		goto err;
+
+	if (gen8_hwsched_warmboot_possible(adreno_dev))
+		return gen8_hwsched_warmboot_init_gmu(adreno_dev);
+
+	if (ADRENO_FEATURE(adreno_dev, ADRENO_GMU_WARMBOOT) &&
+		(!test_bit(GMU_PRIV_FIRST_BOOT_DONE, &gmu->flags))) {
+		if (gen8_hfi_send_get_value(adreno_dev, HFI_VALUE_GMU_WARMBOOT, 0) == 1)
+			gmu_core->warmboot_enabled = true;
+	}
+
+	warmboot_init_message_record_bitmask(adreno_dev);
+
+	/* Reset the variable here and set it when we successfully record the scratch */
+	clear_bit(GMU_PRIV_WARMBOOT_GMU_INIT_DONE, &gmu->flags);
+	clear_bit(GMU_PRIV_WARMBOOT_GPU_BOOT_DONE, &gmu->flags);
+
+	ret = gen8_hwsched_hfi_send_warmboot_cmd(adreno_dev, gmu->gmu_init_scratch,
+		HFI_WARMBOOT_SET_SCRATCH, false, &ack);
+	if (ret)
+		goto err;
+
+	ret = gen8_hfi_send_gpu_perf_table(adreno_dev);
+	if (ret)
+		goto err;
+
+	ret = gen8_hfi_send_generic_req(adreno_dev, &gmu->hfi.bw_table, sizeof(gmu->hfi.bw_table));
+	if (ret)
+		goto err;
+
+	ret = gen8_hfi_send_gmu_dcvs_req(adreno_dev);
+	if (ret)
+		goto err;
 
 	ret = gen8_hfi_send_acd_feature_ctrl(adreno_dev);
 	if (ret)
@@ -2704,69 +2653,11 @@ static int gen8_hwsched_feature_ctrl(struct adreno_device *adreno_dev)
 	if (ret)
 		goto err;
 
-	ret = gen8_hfi_send_fast_context_destroy_feature_ctrl(adreno_dev);
-	if (ret)
-		goto err;
-
 	if (adreno_dev->dcvs_profile_enabled) {
 		ret = gen8_hfi_send_feature_ctrl(adreno_dev, HFI_FEATURE_DCVS_PROFILE, 1, 0);
 		if (ret)
 			goto err;
 	}
-
-err:
-	return ret;
-}
-
-int gen8_hwsched_hfi_start(struct adreno_device *adreno_dev)
-{
-	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
-	struct gmu_core_device *gmu_core = &device->gmu_core;
-	struct gen8_gmu_device *gmu = to_gen8_gmu(adreno_dev);
-	struct pending_cmd ack = {0};
-	int ret;
-
-	reset_hfi_queues(adreno_dev);
-
-	ret = gen8_gmu_hfi_start(adreno_dev);
-	if (ret)
-		goto err;
-
-	if (gen8_hwsched_warmboot_possible(adreno_dev))
-		return gen8_hwsched_warmboot_init_gmu(adreno_dev);
-
-	if (ADRENO_FEATURE(adreno_dev, ADRENO_GMU_WARMBOOT) &&
-		(!test_bit(GMU_PRIV_FIRST_BOOT_DONE, &gmu->flags))) {
-		if (gen8_hfi_send_get_value(adreno_dev, HFI_VALUE_GMU_WARMBOOT, 0) == 1)
-			gmu_core->warmboot_enabled = true;
-	}
-
-	warmboot_init_message_record_bitmask(adreno_dev);
-
-	/* Reset the variable here and set it when we successfully record the scratch */
-	clear_bit(GMU_PRIV_WARMBOOT_GMU_INIT_DONE, &gmu->flags);
-	clear_bit(GMU_PRIV_WARMBOOT_GPU_BOOT_DONE, &gmu->flags);
-
-	ret = gen8_hwsched_hfi_send_warmboot_cmd(adreno_dev, gmu->gmu_init_scratch,
-		HFI_WARMBOOT_SET_SCRATCH, false, &ack);
-	if (ret)
-		goto err;
-
-	ret = gen8_hfi_send_gpu_perf_table(adreno_dev);
-	if (ret)
-		goto err;
-
-	ret = gen8_hfi_send_generic_req(adreno_dev, &gmu->hfi.bw_table, sizeof(gmu->hfi.bw_table));
-	if (ret)
-		goto err;
-
-	ret = gen8_hfi_send_gmu_dcvs_req(adreno_dev);
-	if (ret)
-		goto err;
-
-	ret = gen8_hwsched_feature_ctrl(adreno_dev);
-	if (ret)
-		goto err;
 
 	ret = send_start_msg(adreno_dev);
 	if (ret)
@@ -2987,7 +2878,7 @@ static void gen8_hwsched_hw_fence_timeout(struct work_struct *work)
 
 static void gen8_hwsched_hw_fence_timer(struct timer_list *t)
 {
-	struct gen8_hwsched_hfi *hfi = kgsl_timer_container_of(hfi, t, hw_fence_timer);
+	struct gen8_hwsched_hfi *hfi = from_timer(hfi, t, hw_fence_timer);
 
 	kgsl_schedule_work(&hfi->hw_fence_ws);
 }
@@ -3143,33 +3034,6 @@ static int send_context_pointers(struct adreno_device *adreno_dev,
 	return gen8_hfi_send_cmd_async(adreno_dev, &cmd, sizeof(cmd));
 }
 
-/* Apply any pending ctx pri update that was deferred while the GPU was in SLUMBER */
-static void gen8_apply_pending_ctx_priority_update(struct kgsl_context *context)
-{
-	struct adreno_context *drawctxt = ADRENO_CONTEXT(context);
-	u32 old_prio, new_prio;
-
-	spin_lock(&drawctxt->lock);
-	if (!drawctxt->pending_ctx_pri) {
-		spin_unlock(&drawctxt->lock);
-		return;
-	}
-
-	old_prio = context->priority;
-	new_prio = drawctxt->pending_ctx_pri;
-
-	context->flags =
-		(context->flags & ~KGSL_CONTEXT_PRIORITY_MASK) |
-		((new_prio << KGSL_CONTEXT_PRIORITY_SHIFT) &
-		 KGSL_CONTEXT_PRIORITY_MASK);
-	context->priority = new_prio;
-	drawctxt->pending_ctx_pri = 0;
-	spin_unlock(&drawctxt->lock);
-
-	trace_adreno_ctx_priority_update_done(context->id, old_prio, new_prio,
-		KGSL_CTX_PRI_TO_RB_LEVEL(old_prio), KGSL_CTX_PRI_TO_RB_LEVEL(new_prio), 0);
-}
-
 static int hfi_context_register(struct adreno_device *adreno_dev,
 	struct kgsl_context *context)
 {
@@ -3180,8 +3044,6 @@ static int hfi_context_register(struct adreno_device *adreno_dev,
 
 	if (context->gmu_registered)
 		return 0;
-
-	gen8_apply_pending_ctx_priority_update(context);
 
 	ret = send_context_register(adreno_dev, context);
 	if (ret) {
@@ -3274,24 +3136,6 @@ static u32 get_irq_bit(struct adreno_device *adreno_dev, struct kgsl_context *co
 	return 0;
 }
 
-static bool _is_kgsl_hw_fence_signaled(struct kgsl_drawobj_sync_hw_fence *hw_fence)
-{
-	struct kgsl_sync_fence *kfence = (struct kgsl_sync_fence *)hw_fence->fence;
-	struct kgsl_sync_timeline *ktimeline = kfence->parent;
-
-	if (dma_fence_is_signaled_locked(&kfence->fence))
-		return true;
-
-	/*
-	 * If we fail to get the context refcount that means this context is detached.
-	 * In that case, treat all hardware fences from detached context as signaled.
-	 */
-	if ((!hw_fence->context) && (!_kgsl_context_get(ktimeline->context)))
-		return true;
-
-	return false;
-}
-
 static void populate_kgsl_fence(struct kgsl_drawobj_sync_hw_fence *hw_fence,
 	struct hfi_syncobj *obj)
 {
@@ -3303,8 +3147,8 @@ static void populate_kgsl_fence(struct kgsl_drawobj_sync_hw_fence *hw_fence,
 
 	spin_lock_irqsave(&ktimeline->lock, flags);
 
-	if (_is_kgsl_hw_fence_signaled(hw_fence))
-		obj->flags |= BIT(GMU_SYNCOBJ_FLAG_SIGNALED_BIT);
+	if (dma_fence_is_signaled_locked(&kfence->fence) || !_kgsl_context_get(ktimeline->context))
+		obj->flags |= BIT(GMU_SYNCOBJ_FLAG_KGSL_FENCE_BIT);
 	else
 		hw_fence->context = ktimeline->context;
 
@@ -3423,7 +3267,7 @@ static void move_detached_context_hardware_fences(struct adreno_device *adreno_d
 	struct adreno_hw_fence_entry *entry, *tmp;
 	struct gen8_hwsched_hfi *hfi = to_gen8_hwsched_hfi(adreno_dev);
 
-	spin_lock(&drawctxt->lock);
+	/* We don't need the drawctxt lock here because this context has already been detached */
 	list_for_each_entry_safe(entry, tmp, &drawctxt->hw_fence_inflight_list, node) {
 		struct gmu_context_queue_header *hdr =  drawctxt->gmu_context_queue.hostptr;
 
@@ -3435,8 +3279,6 @@ static void move_detached_context_hardware_fences(struct adreno_device *adreno_d
 
 		adreno_hwsched_remove_hw_fence_entry(adreno_dev, entry);
 	}
-
-	spin_unlock(&drawctxt->lock);
 
 	/* Also grab all the hardware fences which were never sent to GMU */
 	list_for_each_entry_safe(entry, tmp, &drawctxt->hw_fence_list, node) {
@@ -3483,28 +3325,21 @@ static int check_detached_context_hardware_fences(struct adreno_device *adreno_d
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct adreno_hw_fence_entry *entry, *tmp;
 	int ret = 0;
-	u32 id, ts, fence_ts;
 
-	spin_lock(&drawctxt->lock);
+	/* We don't need the drawctxt lock because this context has been detached */
 	list_for_each_entry_safe(entry, tmp, &drawctxt->hw_fence_inflight_list, node) {
 		struct gmu_context_queue_header *hdr =  drawctxt->gmu_context_queue.hostptr;
 
 		if ((timestamp_cmp((u32)entry->cmd.ts, hdr->out_fence_ts) > 0)) {
-			id = drawctxt->base.id;
-			ts = (u32)entry->cmd.ts;
-			fence_ts = hdr->out_fence_ts;
-			spin_unlock(&drawctxt->lock);
-
 			dev_err(GMU_PDEV_DEV(device),
 				"detached ctx:%d has unsignaled fence ts:%d retired:%d\n",
-				id, ts, fence_ts);
+				drawctxt->base.id, (u32)entry->cmd.ts, hdr->out_fence_ts);
 			ret = -EINVAL;
 			goto fault;
 		}
 		adreno_hwsched_remove_hw_fence_entry(adreno_dev, entry);
 	}
 
-	spin_unlock(&drawctxt->lock);
 	/* Send hardware fences (to TxQueue) that were not dispatched to GMU */
 	return drain_context_hw_fence_gmu(adreno_dev, drawctxt);
 
@@ -3629,6 +3464,8 @@ static struct adreno_hw_fence_entry *allocate_hw_fence_entry(struct adreno_devic
 		kgsl_context_put_deferred(&drawctxt->base);
 		return NULL;
 	}
+
+	dma_fence_get(&kfence->fence);
 
 	drawctxt->hw_fence_count++;
 	hwsched->hw_fence.pending_count++;
@@ -3798,6 +3635,7 @@ void gen8_hwsched_create_hw_fence(struct adreno_device *adreno_dev,
 			dev_err(GMU_PDEV_DEV(device),
 				"hw fence for ctx:%d ts:%d ret:%d may not be destroyed\n",
 				kfence->context_id, kfence->timestamp, ret);
+		kgsl_hw_fence_destroy(kfence);
 		destroy = true;
 		drawctxt->hw_fence_last_ts = hw_fence_last_ts;
 		goto done;
@@ -4107,36 +3945,10 @@ static void drain_context_hw_fence_cpu(struct adreno_device *adreno_dev,
 	gen8_hwsched_soccp_vote(adreno_dev, false);
 }
 
-/*
- * destroy_detached_context_inflight_hw_fences - Destroy context's hardware fences that were
- * dispatched to GMU
- */
-static void destroy_detached_context_inflight_hw_fences(struct adreno_device *adreno_dev,
-	struct adreno_context *drawctxt)
-{
-	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
-	struct adreno_hw_fence_entry *entry, *tmp;
-
-	spin_lock(&drawctxt->lock);
-	list_for_each_entry_safe(entry, tmp, &drawctxt->hw_fence_inflight_list, node) {
-		struct gmu_context_queue_header *hdr =  drawctxt->gmu_context_queue.hostptr;
-
-		if ((timestamp_cmp((u32)entry->cmd.ts, hdr->out_fence_ts) > 0)) {
-			dev_err_ratelimited(GMU_PDEV_DEV(device),
-				"destroying detached ctx:%d unsignaled hw fence ts:%d retired:%d\n",
-				drawctxt->base.id, (u32)entry->cmd.ts, hdr->out_fence_ts);
-		}
-		adreno_hwsched_remove_hw_fence_entry(adreno_dev, entry);
-	}
-	spin_unlock(&drawctxt->lock);
-}
-
 static void drain_context_hw_fences(struct adreno_device *adreno_dev,
 	struct adreno_context *drawctxt)
 {
 	struct gen8_gmu_device *gmu = to_gen8_gmu(adreno_dev);
-
-	destroy_detached_context_inflight_hw_fences(adreno_dev, drawctxt);
 
 	if (list_empty(&drawctxt->hw_fence_list))
 		return;
@@ -4237,7 +4049,7 @@ static int send_context_unregister_hfi(struct adreno_device *adreno_dev,
 	}
 
 	ret = adreno_hwsched_ctxt_unregister_wait_completion(adreno_dev,
-			gmu_pdev_dev, context, &pending_ack,
+			gmu_pdev_dev, &pending_ack,
 			gen8_hwsched_process_msgq, &cmd);
 	if (ret) {
 		trigger_context_unregister_fault(adreno_dev, drawctxt);
@@ -4261,7 +4073,6 @@ void gen8_hwsched_context_detach(struct adreno_context *drawctxt)
 	struct kgsl_device *device = context->device;
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
 	int ret = 0;
-	struct gmu_context_queue_header *hdr = drawctxt->gmu_context_queue.hostptr;
 
 	kgsl_mutex_lock(&device->mutex);
 
@@ -4280,22 +4091,7 @@ void gen8_hwsched_context_detach(struct adreno_context *drawctxt)
 	adreno_profile_process_results(adreno_dev);
 	context->gmu_registered = false;
 
-	/*
-	 * Update the sync object timestamp so that pending sync objects from this context can be
-	 * released
-	 */
-	if (hdr)
-		hdr->sync_obj_ts = drawctxt->syncobj_timestamp;
-
-	/* Trigger scheduler to retire draw objects from this detached context */
-	adreno_scheduler_queue(adreno_dev);
-
 out:
-	WARN_RATELIMIT(!list_empty(&drawctxt->hw_fence_list) ||
-		!list_empty(&drawctxt->hw_fence_inflight_list),
-		"detached ctx:%u has active hw fences\n",
-		context->id);
-
 	kgsl_mutex_unlock(&device->mutex);
 }
 
@@ -4365,8 +4161,6 @@ static void gen8_hwsched_raise_dispatch_interrupt(struct adreno_device *adreno_d
 		if (adreno_hwsched_drawobj_replay(adreno_dev, drawobj))
 			gmu_core_regwrite(KGSL_DEVICE(adreno_dev), GEN8_GMUCX_HOST2GMU_INTR_SET,
 				DISPQ_IRQ_BIT(get_irq_bit(adreno_dev, drawobj->context)));
-		else
-			adreno_hwsched_retire_cmdlist_obj(adreno_dev, obj);
 	}
 }
 
@@ -4541,83 +4335,6 @@ int gen8_hwsched_disable_hw_fence_throttle(struct adreno_device *adreno_dev)
 done:
 	_disable_hw_fence_throttle(adreno_dev, true);
 
-	return ret;
-}
-
-static int gen8_defer_ctx_priority_update(struct kgsl_context *context,
-	u32 cur_ctx_pri, u32 new_ctx_pri)
-{
-	struct adreno_context *drawctxt = ADRENO_CONTEXT(context);
-
-	spin_lock(&drawctxt->lock);
-	context->flags =
-		(context->flags & ~KGSL_CONTEXT_PRIORITY_MASK) |
-		((new_ctx_pri << KGSL_CONTEXT_PRIORITY_SHIFT) &
-		 KGSL_CONTEXT_PRIORITY_MASK);
-	context->priority = new_ctx_pri;
-	drawctxt->pending_ctx_pri = new_ctx_pri;
-	spin_unlock(&drawctxt->lock);
-
-	trace_adreno_ctx_priority_update_request(context->id,
-			cur_ctx_pri, new_ctx_pri,
-			KGSL_CTX_PRI_TO_RB_LEVEL(cur_ctx_pri),
-			KGSL_CTX_PRI_TO_RB_LEVEL(new_ctx_pri),
-			0, 0, 0);
-
-	return 0;
-}
-
-int gen8_hwsched_context_priority_update(struct adreno_device *adreno_dev,
-	struct kgsl_context *context, u32 new_ctx_pri)
-{
-	struct gen8_gmu_device *gmu = to_gen8_gmu(adreno_dev);
-	struct hfi_context_priority_update_cmd cmd = {0};
-	struct adreno_context *drawctxt = ADRENO_CONTEXT(context);
-	u32 cur_ctx_pri = context->priority;
-	u32 new_level = KGSL_CTX_PRI_TO_RB_LEVEL(new_ctx_pri);
-	u32 old_level = KGSL_CTX_PRI_TO_RB_LEVEL(cur_ctx_pri);
-	int ret;
-
-	/* LPAC has a fixed RB; dynamic priority is not supported */
-	if (context->flags & KGSL_CONTEXT_LPAC)
-		return -EOPNOTSUPP;
-
-	/* RB0 is reserved for real-time workloads, ctx pri change not allowed */
-	if (!new_level || !old_level)
-		return -EOPNOTSUPP;
-
-	/* No-op: priority is already at the requested value */
-	if (new_ctx_pri == cur_ctx_pri)
-		return 0;
-
-	/*
-	 * Defer if the GPU is in slumber OR if the context is unregistered
-	 * with the GMU (during slumber). In both cases the update is applied
-	 * at the next context registration
-	 */
-	if (!test_bit(GMU_PRIV_GPU_STARTED, &gmu->flags) ||
-		!context->gmu_registered)
-		return gen8_defer_ctx_priority_update(context, cur_ctx_pri, new_ctx_pri);
-
-	ret = CMD_MSG_HDR(cmd, H2F_MSG_CONTEXT_PRI_UPDATE);
-	if (ret)
-		return ret;
-
-	cmd.ctxt_id = context->id;
-	cmd.version = 1;
-	cmd.new_ctx_pri = new_ctx_pri;
-
-	ret = gen8_hfi_send_cmd_async(adreno_dev, &cmd, sizeof(cmd));
-	if (ret) {
-		dev_err_ratelimited(GMU_PDEV_DEV(KGSL_DEVICE(adreno_dev)),
-		"ctx %u: priority update from %u to %u failed: %d\n",
-		context->id, cur_ctx_pri, new_ctx_pri, ret);
-		new_ctx_pri = 0;
-	}
-
-	spin_lock(&drawctxt->lock);
-	drawctxt->pending_ctx_pri = new_ctx_pri;
-	spin_unlock(&drawctxt->lock);
 	return ret;
 }
 

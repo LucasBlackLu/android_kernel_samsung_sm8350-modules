@@ -97,10 +97,10 @@ struct kgsl_memdesc {
 	struct page **pages;
 	u32 page_count;
 	/**
-	 * @lock: Mutex to protect the gpuaddr from being accessed by
+	 * @lock: Spinlock to protect the gpuaddr from being accessed by
 	 * multiple entities trying to map the same SVM region at once
 	 */
-	struct mutex lock;
+	spinlock_t lock;
 	/** @shmem_filp: Pointer to the shmem file backing this memdesc */
 	struct file *shmem_filp;
 	/** @ranges: rbtree base for the interval list of vbo ranges */
@@ -388,7 +388,7 @@ void kgsl_page_sync(struct device *dev, struct page *page,
  *
  * Returns the alignment requested, as power of 2 exponent.
  */
-static inline u32
+static inline int
 kgsl_memdesc_get_align(const struct kgsl_memdesc *memdesc)
 {
 	return FIELD_GET(KGSL_MEMALIGN_MASK, memdesc->flags);
