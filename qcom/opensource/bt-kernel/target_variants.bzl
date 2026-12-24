@@ -2,17 +2,9 @@ targets = [
     # keep sorted
     "canoe",
     "gen3auto",
-    "lahaina",
-    "shikra",
     "sun",
     "vienna",
-    "parrot",
-    "chora",
-    "bengal",
-    "malabar",
-    "seraph",
-    "hamoa",
-    "hamoa_la"
+    "lahaina",
 ]
 
 la_variants = [
@@ -39,13 +31,6 @@ vm_types = [
 vm_target_bases = [
     "sun",
     "canoe",
-    "chora",
-    "bengal",
-    "malabar",
-    "seraph",
-    "hamoa",
-    "hamoa_la",
-    "lahaina"
 ]
 
 vm_targets = ["{}-{}".format(t, vt) for t in vm_target_bases for vt in vm_types]

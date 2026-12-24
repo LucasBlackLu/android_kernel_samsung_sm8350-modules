@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 
@@ -34,9 +34,8 @@ enum {
 	FMAUDIO_TX = 0,
 	BTAUDIO_TX,
 	BTAUDIO_RX,
-	// align definitions to stream id definitions in CP
-	BTAUDIO_RX2,
 	BTAUDIO_TX2,
+	BTAUDIO_RX2,
 	BTFM_NUM_CODEC_DAIS
 };
 
