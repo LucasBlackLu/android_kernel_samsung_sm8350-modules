@@ -4,7 +4,15 @@ endif
 
 KBUILD_OPTIONS+=KBUILD_DTC_INCLUDE=$(KP_MODULE_ROOT)
 
-all: modules # dtbs
+all: modules
+
+.PHONY: all modules modules_install clean
+
+modules:
+	$(MAKE) -C $(KERNEL_SRC) M=$(M) modules $(KBUILD_OPTIONS)
+
+modules_install:
+	$(MAKE) INSTALL_MOD_STRIP=1 -C $(KERNEL_SRC) M=$(M) modules_install
 
 clean:
 	$(MAKE) -C $(KERNEL_SRC) M=$(M) clean

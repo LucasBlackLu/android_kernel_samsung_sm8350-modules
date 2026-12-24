@@ -2,16 +2,17 @@
 DATAIPADRVTOP = $(srctree)/techpack/dataipa/drivers/platform/msm
 
 #MSMs - GKI
-ifeq ($(CONFIG_ARCH_LAHAINA), y)
-LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa.h
+ifneq ($(filter y,$(CONFIG_ARCH_LAHAINA) $(CONFIG_ARCH_YUPIK)),)
+DATAIPADRVTOP = $(src)
+LINUXINCLUDE    += -include $(src)/../../../config/dataipa.h
 ifeq ($(CONFIG_QGKI),y)
-include $(srctree)/techpack/dataipa/config/dataipa_QGKI.conf
+include $(src)/../../../config/dataipa_QGKI.conf
 ifeq ($(CONFIG_LOCALVERSION), "-qgki-debug")
-include $(srctree)/techpack/dataipa/config/dataipa_debug.conf
-LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa_debug.h
+include $(src)/../../../config/dataipa_debug.conf
+LINUXINCLUDE    += -include $(src)/../../../config/dataipa_debug.h
 endif
 else
-include $(srctree)/techpack/dataipa/config/dataipa_GKI.conf
+include $(src)/../../../config/dataipa_GKI.conf
 endif
 endif
 
@@ -74,6 +75,7 @@ LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/ipahal
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_clients
+LINUXINCLUDE += -I$(srctree)/../../techpack/datarmnet-ext/mem
 ifneq (,$(filter $(CONFIG_IPA_KERNEL_TESTS_MODULE),y m))
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_test_module
 endif

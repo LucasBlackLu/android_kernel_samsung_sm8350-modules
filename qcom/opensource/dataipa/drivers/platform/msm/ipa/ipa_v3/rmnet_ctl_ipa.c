@@ -82,14 +82,14 @@ int ipa3_rmnet_ctl_init(void)
 	char buff[IPA_RESOURCE_NAME_MAX];
 
 	if (!ipa3_ctx) {
-		IPAERR_BOOTUP("ipa3_ctx was not initialized\n");
+		IPAERR("ipa3_ctx was not initialized\n");
 		return -EINVAL;
 	}
 
 	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_PROD) == -1 ||
 		ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_CONS) == -1)
 	{
-		IPAERR_BOOTUP("invalid low lat endpoints\n");
+		IPAERR("invalid low lat endpoints\n");
 		return -EINVAL;
 	}
 
