@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2021-2023, Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  */
 
 #include <linux/delay.h>
-#include <linux/of.h>
 
 #if IS_ENABLED(CONFIG_QCOM_FSA4480_I2C)
 #include <linux/soc/qcom/fsa4480-i2c.h>
@@ -96,12 +95,6 @@ struct dp_aux_private {
 
 	atomic_t aborted;
 };
-
-static bool dp_aux_is_nb7_retimer(struct device_node *node)
-{
-	return node && of_device_is_compatible(node, "onnn,nb7vpq904m") &&
-		of_property_read_bool(node, "retimer-switch");
-}
 
 static void dp_aux_hex_dump(struct drm_dp_aux *drm_aux,
 		struct drm_dp_aux_msg *msg)
@@ -658,7 +651,7 @@ static void dp_aux_reset_phy_config_indices(struct dp_aux_cfg *aux_cfg)
 		aux_cfg[i].current_index = 0;
 }
 
-static void dp_aux_init(struct dp_aux *dp_aux, struct dp_aux_cfg *aux_cfg, bool skip_op)
+static void dp_aux_init(struct dp_aux *dp_aux, struct dp_aux_cfg *aux_cfg)
 {
 	struct dp_aux_private *aux;
 
@@ -673,13 +666,9 @@ static void dp_aux_init(struct dp_aux *dp_aux, struct dp_aux_cfg *aux_cfg, bool 
 		return;
 
 	dp_aux_reset_phy_config_indices(aux_cfg);
-
-	if (!skip_op) {
-		aux->catalog->setup(aux->catalog, aux_cfg);
-		aux->catalog->reset(aux->catalog);
-		aux->catalog->enable(aux->catalog, true);
-	}
-
+	aux->catalog->setup(aux->catalog, aux_cfg);
+	aux->catalog->reset(aux->catalog);
+	aux->catalog->enable(aux->catalog, true);
 	atomic_set(&aux->aborted, 0);
 	aux->retry_cnt = 0;
 	aux->enabled = true;
@@ -821,19 +810,8 @@ static int dp_aux_configure_fsa_switch(struct dp_aux *dp_aux,
 
 	rc = fsa4480_switch_event(aux->aux_switch_node, event);
 
-	/*
-	 * FSA4480 may be disabled in DT (status = "disabled").
-	 * Ignore the error and let DP proceed without FSA4480 switch,
-	 * similar to configurations where FSA4480 switch is not
-	 * required for DP proceed.
-	 */
-	if (rc == -EINVAL || rc == -ENODEV || rc == -EPROBE_DEFER) {
-		DP_AUX_WARN(dp_aux, "fsa4480 unavailable (%d), continuing without aux switch\n",
-				rc);
-		rc = 0;
-	} else if (rc) {
+	if (rc)
 		DP_AUX_ERR(dp_aux, "failed to configure fsa4480 i2c device (%d)\n", rc);
-	}
 end:
 	return rc;
 }
@@ -939,13 +917,6 @@ struct dp_aux *dp_aux_get(struct device *dev, struct dp_catalog_aux *catalog,
 	dp_aux->abort = dp_aux_abort_transaction;
 	dp_aux->set_sim_mode = dp_aux_set_sim_mode;
 	dp_aux->ipc_log_context = ipc_log_context;
-
-	if (dp_aux_is_nb7_retimer(aux_switch)) {
-		DP_AUX_DEBUG(dp_aux,
-			"NB7 retimer %pOF is configured by DP Altmode Type-C path\n",
-			aux_switch);
-		return dp_aux;
-	}
 
 #if IS_ENABLED(CONFIG_QCOM_FSA4480_I2C)
 	dp_aux->switch_configure = dp_aux_configure_fsa_switch;

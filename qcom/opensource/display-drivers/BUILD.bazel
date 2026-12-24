@@ -40,14 +40,6 @@ ddk_headers(
 )
 
 ddk_headers(
-    name = "ext_headers",
-    hdrs = glob([
-      "include/linux/soc/qcom/*.h",
-    ]),
-    includes = ["include/linux/soc/qcom"]
-)
-
-ddk_headers(
     name = "sde_headers",
     hdrs = glob([
       "msm/sde/*.h",
@@ -72,8 +64,16 @@ ddk_headers(
 )
 
 ddk_headers(
+    name = "samsung_headers",
+    hdrs = glob([
+        "msm/samsung/**/*.h",
+    ]),
+    includes = ["msm/samsung"]
+)
+
+ddk_headers(
     name = "display_drivers_headers",
-    hdrs = [ ":linux_includes", ":uapi_headers", ":msm_headers",":dp_headers",":dsi_headers",":ext_headers",":sde_headers",":rotator_headers"]
+    hdrs = [ ":linux_includes", ":uapi_headers", ":msm_headers",":dp_headers",":dsi_headers",":sde_headers",":rotator_headers",":samsung_headers"]
 )
 
 load(":targets/lahaina.bzl", "define_lahaina")

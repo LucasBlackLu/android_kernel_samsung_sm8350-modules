@@ -2666,47 +2666,30 @@ static void _sde_crtc_dest_scaler_setup(struct drm_crtc *crtc)
 	}
 }
 
-/* This will put all frame data buffers from (and including) start_idx */
-static void _sde_crtc_put_frame_data_buffers_from(struct sde_crtc *sde_crtc, uint32_t start_idx)
+static void _sde_crtc_put_frame_data_buffer(struct sde_frame_data_buffer *buf)
 {
-	struct sde_frame_data_buffer *buf;
-	int i;
-
-	if (start_idx >= SDE_FRAME_DATA_BUFFER_MAX)
+	if (!buf)
 		return;
 
-	for (i = start_idx; i < SDE_FRAME_DATA_BUFFER_MAX; i++) {
-		buf = sde_crtc->frame_data.buf[i];
-		if (!buf)
-			break;
-
-		if (buf->fb)
-			drm_framebuffer_put(buf->fb);
-		msm_gem_put_buffer(buf->gem);
-
-		kfree(buf);
-		sde_crtc->frame_data.buf[i] = NULL;
-		sde_crtc->frame_data.cnt--;
-	}
-
-	if (sde_crtc->frame_data.idx >= sde_crtc->frame_data.cnt)
-		sde_crtc->frame_data.idx = 0;
+	msm_gem_put_buffer(buf->gem);
+	kfree(buf);
+	buf = NULL;
 }
 
 static int _sde_crtc_get_frame_data_buffer(struct drm_crtc *crtc, uint32_t fd)
 {
 	struct sde_crtc *sde_crtc;
 	struct sde_frame_data_buffer *buf;
+	uint32_t cur_buf;
 
 	sde_crtc = to_sde_crtc(crtc);
+	cur_buf = sde_crtc->frame_data.cnt;
 
 	buf = kzalloc(sizeof(struct sde_frame_data_buffer), GFP_KERNEL);
 	if (!buf)
 		return -ENOMEM;
 
-	sde_crtc->frame_data.buf[sde_crtc->frame_data.cnt] = buf;
-	sde_crtc->frame_data.cnt++;
-
+	sde_crtc->frame_data.buf[cur_buf] = buf;
 	buf->fd = fd;
 	buf->fb = drm_framebuffer_lookup(crtc->dev, NULL, fd);
 	if (!buf->fb) {
@@ -2729,7 +2712,6 @@ static void _sde_crtc_set_frame_data_buffers(struct drm_crtc *crtc,
 {
 	struct sde_crtc *sde_crtc;
 	struct sde_drm_frame_data_buffers_ctrl ctrl;
-	uint32_t old_cnt;
 	int i, ret;
 
 	if (!crtc || !cstate || !usr)
@@ -2743,32 +2725,28 @@ static void _sde_crtc_set_frame_data_buffers(struct drm_crtc *crtc,
 		return;
 	}
 
-	spin_lock(&sde_crtc->frame_data_lock);
-
 	if (!ctrl.num_buffers) {
 		SDE_DEBUG("clearing frame data buffers");
-		_sde_crtc_put_frame_data_buffers_from(sde_crtc, 0);
 		goto exit;
+	} else if (ctrl.num_buffers > SDE_FRAME_DATA_BUFFER_MAX) {
+		SDE_ERROR("invalid number of buffers %d", ctrl.num_buffers);
+		return;
 	}
 
-	if (ctrl.num_buffers + sde_crtc->frame_data.cnt > SDE_FRAME_DATA_BUFFER_MAX) {
-		SDE_ERROR("invalid number of buffers %d, cur num:%d", ctrl.num_buffers,
-				sde_crtc->frame_data.cnt);
-		goto exit;
-	}
-
-	old_cnt = sde_crtc->frame_data.cnt;
 	for (i = 0; i < ctrl.num_buffers; i++) {
 		if (_sde_crtc_get_frame_data_buffer(crtc, ctrl.fds[i])) {
 			SDE_ERROR("unable to set buffer for fd %d", ctrl.fds[i]);
-			_sde_crtc_put_frame_data_buffers_from(sde_crtc, old_cnt);
-			break;
+			goto exit;
 		}
+		sde_crtc->frame_data.cnt++;
 	}
 
-exit:
-	spin_unlock(&sde_crtc->frame_data_lock);
 	return;
+exit:
+	while (sde_crtc->frame_data.cnt--)
+		_sde_crtc_put_frame_data_buffer(
+				sde_crtc->frame_data.buf[sde_crtc->frame_data.cnt]);
+	sde_crtc->frame_data.cnt = 0;
 }
 
 static void _sde_crtc_frame_data_notify(struct drm_crtc *crtc,
@@ -2805,8 +2783,6 @@ static void sde_crtc_get_frame_data(struct drm_crtc *crtc)
 		return;
 
 	sde_crtc = to_sde_crtc(crtc);
-
-	spin_lock(&sde_crtc->frame_data_lock);
 	frame_data = &sde_crtc->frame_data;
 
 	if (frame_data->cnt) {
@@ -2830,7 +2806,6 @@ static void sde_crtc_get_frame_data(struct drm_crtc *crtc)
 
 	if (frame_data->cnt)
 		_sde_crtc_frame_data_notify(crtc, data);
-	spin_unlock(&sde_crtc->frame_data_lock);
 }
 
 static void sde_crtc_frame_event_cb(void *data, u32 event, ktime_t ts)
@@ -2840,7 +2815,7 @@ static void sde_crtc_frame_event_cb(void *data, u32 event, ktime_t ts)
 	struct msm_drm_private *priv;
 	struct sde_crtc_frame_event *fevent;
 	struct sde_kms_frame_event_cb_data *cb_data;
-	unsigned long flags = 0;
+	unsigned long flags;
 	u32 crtc_id;
 
 	cb_data = (struct sde_kms_frame_event_cb_data *)data;
@@ -8253,7 +8228,6 @@ struct drm_crtc *sde_crtc_init(struct drm_device *dev, struct drm_plane *plane)
 	mutex_init(&sde_crtc->crtc_lock);
 	spin_lock_init(&sde_crtc->spin_lock);
 	spin_lock_init(&sde_crtc->event_spin_lock);
-	spin_lock_init(&sde_crtc->frame_data_lock);
 	atomic_set(&sde_crtc->frame_pending, 0);
 
 	sde_crtc->enabled = false;

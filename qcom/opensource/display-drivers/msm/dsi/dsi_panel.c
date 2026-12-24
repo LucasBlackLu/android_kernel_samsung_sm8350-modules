@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
@@ -17,6 +17,10 @@
 #include "sde_dbg.h"
 #include "sde_dsc_helper.h"
 #include "sde_vdc_helper.h"
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#include "../samsung/ss_dsi_panel_common.h"
+#endif
 
 /**
  * topology is currently defined by a set of following 3 values:
@@ -326,7 +330,7 @@ exit:
 	return rc;
 }
 
-static int dsi_panel_set_pinctrl_state(struct dsi_panel *panel, bool enable)
+int dsi_panel_set_pinctrl_state(struct dsi_panel *panel, bool enable)
 {
 	int rc = 0;
 	struct pinctrl_state *state;
@@ -351,7 +355,7 @@ static int dsi_panel_set_pinctrl_state(struct dsi_panel *panel, bool enable)
 }
 
 
-static int dsi_panel_power_on(struct dsi_panel *panel)
+int dsi_panel_power_on(struct dsi_panel *panel)
 {
 	int rc = 0;
 
@@ -392,7 +396,7 @@ exit:
 	return rc;
 }
 
-static int dsi_panel_power_off(struct dsi_panel *panel)
+int dsi_panel_power_off(struct dsi_panel *panel)
 {
 	int rc = 0;
 
@@ -426,7 +430,7 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 
 	return rc;
 }
-static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
+int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 				enum dsi_cmd_set_type type)
 {
 	int rc = 0, i = 0;
@@ -1173,8 +1177,7 @@ static int dsi_panel_parse_misc_host_config(struct dsi_host_common_cfg *host,
 
 	host->ext_bridge_mode = utils->read_bool(utils->data,
 					"qcom,mdss-dsi-ext-bridge-mode");
-	host->ext_bridge_hpd_en = utils->read_bool(utils->data,
-					"qcom,mdss-dsi-ext-bridge-hpd");
+
 	host->force_hs_clk_lane = utils->read_bool(utils->data,
 					"qcom,mdss-dsi-force-clock-lane-hs");
 	panel_cphy_mode = utils->read_bool(utils->data,
@@ -2087,6 +2090,78 @@ error:
 	return rc;
 
 }
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+int __ss_dsi_panel_parse_cmd_sets(struct dsi_panel_cmd_set *cmd,
+					int type, struct dsi_parser_utils *utils,
+					char (*ss_cmd_set_prop)[SS_CMD_PROP_STR_LEN])
+{
+	int rc = 0;
+	u32 length = 0;
+	const char *data;
+	u32 packet_count = 0;
+	int ss_cmd_type = type - SS_DSI_CMD_SET_START;
+
+	data = utils->get_property(utils->data, ss_cmd_set_prop[ss_cmd_type],
+			&length);
+	if (!data) {
+		DSI_DEBUG("%s commands not defined\n", ss_cmd_set_prop[ss_cmd_type]);
+		rc = -ENOTSUPP;
+		goto error;
+	}
+
+	DSI_INFO("type=%d, name=%s, length=%d\n", ss_cmd_type,
+		ss_cmd_set_prop[ss_cmd_type], length);
+
+	rc = dsi_panel_get_cmd_pkt_count(data, length, &packet_count);
+	if (rc) {
+		DSI_ERR("commands failed, rc=%d  name=%s\n", rc,
+			ss_cmd_set_prop[ss_cmd_type]);
+		goto error;
+	}
+	DSI_DEBUG("[%s] packet-count=%d, %d\n", ss_cmd_set_prop[ss_cmd_type],
+		packet_count, length);
+
+	rc = dsi_panel_alloc_cmd_packets(cmd, packet_count);
+	if (rc) {
+		DSI_ERR("failed to allocate cmd packets, rc=%d\n", rc);
+		goto error;
+	}
+
+	rc = dsi_panel_create_cmd_packets(data, length, packet_count,
+					  cmd->cmds);
+	if (rc) {
+		DSI_ERR("failed to create cmd packets, rc=%d\n", rc);
+		goto error_free_mem;
+	}
+
+	/*
+	 * Samsung commands default to HS mode. MIPI reads are sent in LP mode
+	 * to avoid SoT errors on the panel.
+	 */
+	if (ss_is_read_cmd(cmd)) {
+		cmd->state = DSI_CMD_SET_STATE_LP;
+		if (length == 10) {
+			cmd->cmds[0].msg.rx_len = data[length - 2];
+			cmd->read_startoffset = data[length - 1];
+		} else {
+			cmd->cmds[0].msg.rx_len = data[length - 3];
+			cmd->read_startoffset =
+				(((data[length - 2]) << 8) & 0xFF00) | data[length - 1];
+		}
+	} else {
+		cmd->state = DSI_CMD_SET_STATE_HS;
+	}
+
+	return rc;
+
+error_free_mem:
+	kfree(cmd->cmds);
+	cmd->cmds = NULL;
+error:
+	return rc;
+}
+#endif
 
 static int dsi_panel_parse_cmd_sets(
 		struct dsi_display_mode_priv_info *priv_info,

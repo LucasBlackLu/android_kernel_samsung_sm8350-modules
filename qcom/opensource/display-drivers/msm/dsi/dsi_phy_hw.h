@@ -387,6 +387,10 @@ struct dsi_phy_hw_ops {
 	 */
 	int (*pll_toggle)(void *pll, bool prepare);
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	void (*store_str)(struct dsi_phy_hw *phy, u32 *val);
+	void (*store_emphasis)(struct dsi_phy_hw *phy, u32 *val);
+#endif
 };
 
 /**

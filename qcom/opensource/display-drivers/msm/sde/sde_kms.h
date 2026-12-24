@@ -298,9 +298,6 @@ struct sde_kms {
 	int dp_display_count;
 	void **dp_displays;
 	int dp_stream_count;
-	void **edp_displays;
-	int edp_display_count;
-	int builtin_disp_count;
 	bool dsc_switch_support;
 
 	bool has_danger_ctrl;

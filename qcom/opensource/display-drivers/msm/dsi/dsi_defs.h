@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
@@ -374,6 +374,9 @@ struct dsi_cmd_desc {
 	struct mipi_dsi_msg msg;
 	bool last_command;
 	u32  post_wait_ms;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	u8 *ss_txbuf;
+#endif
 	u32 ctrl;
 	u32 ctrl_flags;
 	ktime_t ts;
@@ -393,6 +396,15 @@ struct dsi_panel_cmd_set {
 	u32 count;
 	u32 ctrl_idx;
 	struct dsi_cmd_desc *cmds;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#define SUPPORT_PANEL_REVISION	20
+	int ss_cmd_type;
+	int read_startoffset;
+	char *name;
+	int exclusive_pass;
+	void *cmd_set_rev[SUPPORT_PANEL_REVISION];
+	void *self_disp_cmd_set_rev;
+#endif
 };
 
 /**
@@ -450,6 +462,10 @@ struct dsi_mode_info {
 	struct msm_roi_caps roi_caps;
 	u32 qsync_min_fps;
 	u32 avr_step_fps;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	bool sot_hs_mode;
+	bool phs_mode;
+#endif
 };
 
 /**
@@ -497,7 +513,6 @@ struct dsi_split_link_config {
  * @append_tx_eot:       Append EOT packets for forward transmissions if set to
  *                       true.
  * @ext_bridge_mode:     External bridge is connected.
- * @ext_bridge_hpd_en:   Enable hpd for external bridge.
  * @force_hs_clk_lane:   Send continuous clock to the panel.
  * @phy_type:            DPHY/CPHY is enabled for this panel.
  * @dsi_split_link_config:  Split Link Configuration.
@@ -531,7 +546,6 @@ struct dsi_host_common_cfg {
 	bool ignore_rx_eot;
 	bool append_tx_eot;
 	bool ext_bridge_mode;
-	bool ext_bridge_hpd_en;
 	bool force_hs_clk_lane;
 	enum dsi_phy_type phy_type;
 	struct dsi_split_link_config split_link;

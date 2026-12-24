@@ -689,7 +689,7 @@ static int dp_ctrl_enable_link_clock(struct dp_ctrl_private *ctrl)
 		}
 	}
 
-	ret = ctrl->power->clk_enable(ctrl->power, type, true, false);
+	ret = ctrl->power->clk_enable(ctrl->power, type, true);
 	if (ret) {
 		DP_ERR("Unabled to start link clocks\n");
 		ret = -EINVAL;
@@ -702,7 +702,7 @@ static void dp_ctrl_disable_link_clock(struct dp_ctrl_private *ctrl)
 {
 	int rc = 0;
 
-	ctrl->power->clk_enable(ctrl->power, DP_LINK_PM, false, false);
+	ctrl->power->clk_enable(ctrl->power, DP_LINK_PM, false);
 	if (ctrl->pll->pll_unprepare) {
 		rc = ctrl->pll->pll_unprepare(ctrl->pll);
 		if (rc < 0)
@@ -739,16 +739,13 @@ end:
 	ctrl->training_2_pattern = pattern;
 }
 
-static int dp_ctrl_link_setup(struct dp_ctrl_private *ctrl, bool shallow, bool skip_op)
+static int dp_ctrl_link_setup(struct dp_ctrl_private *ctrl, bool shallow)
 {
 	int rc = -EINVAL;
 	bool downgrade = false;
 	u32 link_train_max_retries = 100;
 	struct dp_catalog_ctrl *catalog;
 	struct dp_link_params *link_params;
-
-	if (skip_op)
-		return 0;
 
 	catalog = ctrl->catalog;
 	link_params = &ctrl->link->link_params;
@@ -803,7 +800,7 @@ static int dp_ctrl_link_setup(struct dp_ctrl_private *ctrl, bool shallow, bool s
 
 		if (rc != -EAGAIN) {
 			dp_ctrl_link_rate_down_shift(ctrl);
-			ctrl->panel->init(ctrl->panel, false);
+			ctrl->panel->init(ctrl->panel);
 		}
 
 		dp_ctrl_configure_source_link_params(ctrl, false);
@@ -848,7 +845,7 @@ static int dp_ctrl_enable_stream_clocks(struct dp_ctrl_private *ctrl,
 
 	dp_ctrl_set_clock_rate(ctrl, clk_name, clk_type, pclk);
 
-	ret = ctrl->power->clk_enable(ctrl->power, clk_type, true, false);
+	ret = ctrl->power->clk_enable(ctrl->power, clk_type, true);
 	if (ret) {
 		DP_ERR("Unabled to start stream:%d clocks\n",
 				dp_panel->stream_id);
@@ -865,10 +862,10 @@ static int dp_ctrl_disable_stream_clocks(struct dp_ctrl_private *ctrl,
 
 	if (dp_panel->stream_id == DP_STREAM_0) {
 		return ctrl->power->clk_enable(ctrl->power,
-				DP_STREAM0_PM, false, false);
+				DP_STREAM0_PM, false);
 	} else if (dp_panel->stream_id == DP_STREAM_1) {
 		return ctrl->power->clk_enable(ctrl->power,
-				DP_STREAM1_PM, false, false);
+				DP_STREAM1_PM, false);
 	} else {
 		DP_ERR("Invalid stream:%d for clk disable\n",
 				dp_panel->stream_id);
@@ -1059,10 +1056,10 @@ static void dp_ctrl_process_phy_test_request(struct dp_ctrl *dp_ctrl)
 	ctrl->dp_ctrl.stream_off(&ctrl->dp_ctrl, ctrl->panel);
 	ctrl->dp_ctrl.off(&ctrl->dp_ctrl);
 
-	ctrl->aux->init(ctrl->aux, ctrl->parser->aux_cfg, false);
+	ctrl->aux->init(ctrl->aux, ctrl->parser->aux_cfg);
 
 	ret = ctrl->dp_ctrl.on(&ctrl->dp_ctrl, ctrl->mst_mode,
-			ctrl->fec_mode, ctrl->dsc_mode, false, false);
+			ctrl->fec_mode, ctrl->dsc_mode, false);
 	if (ret)
 		DP_ERR("failed to enable DP controller\n");
 
@@ -1406,7 +1403,7 @@ static void dp_ctrl_stream_off(struct dp_ctrl *dp_ctrl, struct dp_panel *panel)
 }
 
 static int dp_ctrl_on(struct dp_ctrl *dp_ctrl, bool mst_mode,
-		bool fec_mode, bool dsc_mode, bool shallow, bool skip_op)
+		bool fec_mode, bool dsc_mode, bool shallow)
 {
 	int rc = 0;
 	struct dp_ctrl_private *ctrl;
@@ -1452,7 +1449,7 @@ static int dp_ctrl_on(struct dp_ctrl *dp_ctrl, bool mst_mode,
 	ctrl->initial_lane_count = ctrl->link->link_params.lane_count;
 	ctrl->initial_bw_code = ctrl->link->link_params.bw_code;
 
-	rc = dp_ctrl_link_setup(ctrl, shallow, skip_op);
+	rc = dp_ctrl_link_setup(ctrl, shallow);
 	if (!rc)
 		ctrl->power_on = true;
 end:
@@ -1511,7 +1508,7 @@ static int dp_ctrl_reset(struct dp_ctrl *dp_ctrl, bool shallow)
 	dp_ctrl_off(dp_ctrl);
 
 	rc = dp_ctrl_on(dp_ctrl, mst_mode, ctrl->panel->fec_en,
-		ctrl->panel->dsc_en, shallow, false);
+		ctrl->panel->dsc_en, shallow);
 
 	DP_DEBUG("ctrl reset done, rc:%d\n", rc);
 end:

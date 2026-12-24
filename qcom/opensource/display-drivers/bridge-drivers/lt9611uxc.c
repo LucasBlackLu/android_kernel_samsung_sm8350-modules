@@ -5,7 +5,7 @@
  */
 
 /*
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2023-2025 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/firmware.h>
@@ -25,13 +25,11 @@
 #include <sound/hdmi-codec.h>
 
 #include <drm/drm_atomic_helper.h>
-#include <drm/drm_edid.h>
 #include <drm/drm_bridge.h>
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_file.h>
-#include <drm/drm_client.h>
 #include <media/cec.h>
 #include <media/cec-notifier.h>
 
@@ -89,7 +87,6 @@ struct lt9611uxc {
 	struct msm_ext_disp_audio_edid_blk audio_edid_blk;
 	u8 raw_sad[MAX_NUMBER_ADB * MAX_AUDIO_DATA_BLOCK_SIZE];
 	bool audio_support;
-	bool reset_gpio_active_high;
 
 	/* CEC support */
 	struct cec_adapter *cec_adapter;
@@ -101,8 +98,6 @@ struct lt9611uxc {
 	bool cec_status;
 	unsigned int cec_tx_status;
 	struct cec_notifier *cec_notifier;
-
-	bool cont_splash_en;
 
 	/* Dynamic Mode Switch support */
 	struct drm_display_mode curr_mode;
@@ -265,6 +260,7 @@ static int lt9611uxc_get_edid_audio_blk(struct msm_ext_disp_audio_edid_blk *blk,
 
 	sad_count = drm_edid_to_sad(edid, &sads);
 	lt9611uxc_cea_sad_to_raw_sad(sads, sad_count, lt9611uxc->raw_sad);
+	sadb_size = drm_edid_to_speaker_allocation(edid, &sadb);
 	dev_info(lt9611uxc->dev, "sad_count %d, sadb_size %d\n", sad_count, sadb_size);
 
 	blk->audio_data_blk = lt9611uxc->raw_sad;
@@ -544,14 +540,9 @@ static void lt9611uxc_hpd_work(struct work_struct *work)
 	if (lt9611uxc->connector.dev) {
 		lt9611uxc->connector.status = (lt9611uxc->hdmi_connected) ?
 				connector_status_connected: connector_status_disconnected;
-		if (lt9611uxc->connector.status == connector_status_disconnected) {
-			lt9611uxc->cont_splash_en = false;
+		if (lt9611uxc->connector.status == connector_status_disconnected)
 			lt9611uxc_release_edid(lt9611uxc);
-		}
 		lt9611uxc_helper_hotplug_event(lt9611uxc);
-
-		drm_kms_helper_hotplug_event(lt9611uxc->connector.dev);
-		drm_client_dev_hotplug(lt9611uxc->connector.dev);
 	} else {
 
 		mutex_lock(&lt9611uxc->ocm_lock);
@@ -567,23 +558,13 @@ static void lt9611uxc_hpd_work(struct work_struct *work)
 
 static void lt9611uxc_reset(struct lt9611uxc *lt9611uxc)
 {
-	int gpio_default_state = 1;
-	if (lt9611uxc->reset_gpio_active_high)
-		gpio_default_state = 0;
-
-	gpiod_set_value_cansleep(lt9611uxc->reset_gpio, gpio_default_state);
+	gpiod_set_value_cansleep(lt9611uxc->reset_gpio, 1);
 	msleep(20);
 
-	gpiod_set_value_cansleep(lt9611uxc->reset_gpio, !gpio_default_state);
+	gpiod_set_value_cansleep(lt9611uxc->reset_gpio, 0);
 	msleep(20);
 
-	gpiod_set_value_cansleep(lt9611uxc->reset_gpio, gpio_default_state);
-	msleep(300);
-
-	/* Need longer time to wait LT9611UXC reset finished. */
-	msleep(300);
-
-	/* Need longer time to wait LT9611UXC reset finished. */
+	gpiod_set_value_cansleep(lt9611uxc->reset_gpio, 1);
 	msleep(300);
 }
 
@@ -598,9 +579,7 @@ static void lt9611uxc_assert_5v(struct lt9611uxc *lt9611uxc)
 
 static int lt9611uxc_regulator_init(struct lt9611uxc *lt9611uxc)
 {
-	struct device_node *vcc_supply;
 	int ret;
-	u32 vcc_min, vcc_max;
 
 	lt9611uxc->supplies[0].supply = "vdd";
 	lt9611uxc->supplies[1].supply = "vcc";
@@ -609,31 +588,7 @@ static int lt9611uxc_regulator_init(struct lt9611uxc *lt9611uxc)
 	if (ret < 0)
 		return ret;
 
-	vcc_supply = of_parse_phandle(lt9611uxc->dev->of_node, "vcc-supply", 0);
-	if (!vcc_supply) {
-		dev_err(lt9611uxc->dev, "%s:failed to get vcc-supply phandle\n",
-				__func__);
-		return -ENODEV;
-	}
-
-	ret = of_property_read_u32(vcc_supply, "regulator-min-microvolt", &vcc_min);
-	if (ret) {
-		dev_err(lt9611uxc->dev, "%s:failed to read regulator-min-microvolt %d\n",
-				__func__, ret);
-		of_node_put(vcc_supply);
-		return ret;
-	}
-
-	ret = of_property_read_u32(vcc_supply, "regulator-max-microvolt", &vcc_max);
-	if (ret) {
-		dev_err(lt9611uxc->dev, "%s:failed to read regulator-max-microvolt %d\n",
-				__func__, ret);
-		of_node_put(vcc_supply);
-		return ret;
-	}
-
-	ret = regulator_set_voltage(lt9611uxc->supplies[1].consumer, vcc_min, vcc_max);
-	of_node_put(vcc_supply);
+	ret = regulator_set_voltage(lt9611uxc->supplies[1].consumer, 3300000, 3500000);
 	if (ret) {
 		dev_err(lt9611uxc->dev, "%s:regulator set voltage failed %d\n",
 				__func__, ret);
@@ -812,7 +767,7 @@ static int lt9611uxc_connector_get_modes(struct drm_connector *connector)
 	struct cec_notifier *notify = lt9611uxc->cec_notifier;
 	unsigned int count;
 
-	lt9611uxc->edid = drm_edid_duplicate(drm_edid_raw(lt9611uxc->bridge.funcs->edid_read(&lt9611uxc->bridge, connector)));
+	lt9611uxc->edid = lt9611uxc->bridge.funcs->get_edid(&lt9611uxc->bridge, connector);
 	drm_connector_update_edid_property(connector, lt9611uxc->edid);
 	count = drm_add_edid_modes(connector, lt9611uxc->edid);
 	lt9611uxc_set_preferred_mode(connector);
@@ -975,29 +930,6 @@ static void lt9611uxc_video_setup(struct lt9611uxc *lt9611uxc,
 	regmap_write(lt9611uxc->regmap, 0xd01b, (u8)(hfront_porch % 256));
 }
 
-static void lt9611uxc_bridge_pre_enable(struct drm_bridge *bridge)
-{
-	struct lt9611uxc *lt9611uxc;
-	if (!bridge)
-		return;
-
-	lt9611uxc = bridge_to_lt9611uxc(bridge);
-
-	lt9611uxc_reset(lt9611uxc);
-
-	lt9611uxc_lock(lt9611uxc);
-	lt9611uxc_video_setup(lt9611uxc, &lt9611uxc->curr_mode);
-	lt9611uxc_unlock(lt9611uxc);
-	if (!lt9611uxc->cont_splash_en) {
-		lt9611uxc_reset(lt9611uxc);
-		lt9611uxc_lock(lt9611uxc);
-		lt9611uxc_video_setup(lt9611uxc, &lt9611uxc->curr_mode);
-		lt9611uxc_unlock(lt9611uxc);
-	} else {
-		lt9611uxc->cont_splash_en = false;
-	}
-}
-
 static void lt9611uxc_bridge_enable(struct drm_bridge *bridge)
 {
 	struct lt9611uxc *lt9611uxc;
@@ -1058,11 +990,9 @@ static void lt9611uxc_bridge_mode_set(struct drm_bridge *bridge,
 {
 	struct lt9611uxc *lt9611uxc = bridge_to_lt9611uxc(bridge);
 
-	if (!lt9611uxc->cont_splash_en) {
-		lt9611uxc_lock(lt9611uxc);
-		lt9611uxc_video_setup(lt9611uxc, mode);
-		lt9611uxc_unlock(lt9611uxc);
-	}
+	lt9611uxc_lock(lt9611uxc);
+	lt9611uxc_video_setup(lt9611uxc, mode);
+	lt9611uxc_unlock(lt9611uxc);
 
 	dev_info(lt9611uxc->dev, "hdisplay=%d, vdisplay=%d, clock=%d \n",
 		mode->hdisplay, mode->vdisplay, mode->clock);
@@ -1075,9 +1005,6 @@ static enum drm_connector_status lt9611uxc_bridge_detect(struct drm_bridge *brid
 	unsigned int reg_val = 0;
 	int ret;
 	bool connected = true;
-
-	bool was_connected;
-	was_connected = lt9611uxc->hdmi_connected;
 
 	lt9611uxc_lock(lt9611uxc);
 
@@ -1093,34 +1020,14 @@ static enum drm_connector_status lt9611uxc_bridge_detect(struct drm_bridge *brid
 
 	lt9611uxc_unlock(lt9611uxc);
 
-	if (was_connected != connected) {
-		lt9611uxc_release_edid(lt9611uxc);
-	}
-
 	return connected ?  connector_status_connected :
 				connector_status_disconnected;
 }
 
 static int lt9611uxc_wait_for_edid(struct lt9611uxc *lt9611uxc)
 {
-	unsigned int reg_val = 0;
-	int ret;
-	unsigned long timeout;
-
-	timeout = jiffies + msecs_to_jiffies(5000);
-	while (time_before(jiffies, timeout)) {
-		lt9611uxc_lock(lt9611uxc);
-		ret = regmap_read(lt9611uxc->regmap, 0xb023, &reg_val);
-		lt9611uxc_unlock(lt9611uxc);
-
-		if (ret == 0 && (reg_val & BIT(0))) {
-			return 1;
-		}
-		usleep_range(1000, 2000);
-	}
-
-	return 0;
-
+	return wait_event_interruptible_timeout(lt9611uxc->wq, lt9611uxc->edid_read,
+			msecs_to_jiffies(2000));
 }
 
 static int lt9611uxc_get_edid_block(void *data, u8 *buf, unsigned int block, size_t len)
@@ -1152,17 +1059,11 @@ static int lt9611uxc_get_edid_block(void *data, u8 *buf, unsigned int block, siz
 	return 0;
 };
 
-const struct drm_edid *lt9611uxc_bridge_get_edid(struct drm_bridge *bridge,
+static struct edid *lt9611uxc_bridge_get_edid(struct drm_bridge *bridge,
 					      struct drm_connector *connector)
 {
 	struct lt9611uxc *lt9611uxc = bridge_to_lt9611uxc(bridge);
 	int ret;
-
-	if (lt9611uxc->edid) {
-		dev_info(lt9611uxc->dev, "bridge_get_edid: reuse cached EDID\n");
-		return drm_edid_alloc(lt9611uxc->edid,
-				EDID_LENGTH * (1 + lt9611uxc->edid->extensions));
-	}
 
 	ret = lt9611uxc_wait_for_edid(lt9611uxc);
 	if (ret < 0) {
@@ -1177,16 +1078,15 @@ const struct drm_edid *lt9611uxc_bridge_get_edid(struct drm_bridge *bridge,
 		return NULL;
 	}
 
-	return drm_edid_read_custom(connector, lt9611uxc_get_edid_block, lt9611uxc);
+	return drm_do_get_edid(connector, lt9611uxc_get_edid_block, lt9611uxc);
 }
 
 static const struct drm_bridge_funcs lt9611uxc_bridge_funcs = {
 	.attach = lt9611uxc_bridge_attach,
 	.mode_valid = lt9611uxc_bridge_mode_valid,
-	.pre_enable = lt9611uxc_bridge_pre_enable,
 	.mode_set = lt9611uxc_bridge_mode_set,
 	.detect = lt9611uxc_bridge_detect,
-	.edid_read = lt9611uxc_bridge_get_edid,
+	.get_edid = lt9611uxc_bridge_get_edid,
 	.enable = lt9611uxc_bridge_enable,
 	.disable = lt9611uxc_bridge_disable,
 };
@@ -1205,31 +1105,14 @@ static int lt9611uxc_parse_dt(struct device *dev,
 	lt9611uxc->audio_support = of_property_read_bool(dev->of_node, "lt,audio-support");
 	dev_info(lt9611uxc->dev, "audio support = %d\n", lt9611uxc->audio_support);
 
-	lt9611uxc->cont_splash_en = of_property_read_bool(dev->of_node, "lt,cont-splash-en");
-	dev_info(lt9611uxc->dev, "cont_splash_en = %d\n", lt9611uxc->cont_splash_en);
-
-	lt9611uxc->reset_gpio_active_high =
-		of_property_read_bool(dev->of_node, "lt,reset-gpio-active-high");
-	dev_dbg(lt9611uxc->dev, "reset_gpio_active_high = %d\n", lt9611uxc->reset_gpio_active_high);
-
 	return 0;
 }
 
 static int lt9611uxc_gpio_init(struct lt9611uxc *lt9611uxc)
 {
 	struct device *dev = lt9611uxc->dev;
-	struct gpio_desc *enable_3p3_gpio;
-	struct gpio_desc *enable_1p2_gpio;
 
-	if (lt9611uxc->cont_splash_en) {
-		lt9611uxc->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_ASIS);
-	} else {
-		if (lt9611uxc->reset_gpio_active_high)
-			lt9611uxc->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
-		else
-			lt9611uxc->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
-	}
-
+	lt9611uxc->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(lt9611uxc->reset_gpio)) {
 		dev_err(dev, "failed to acquire reset gpio\n");
 		return PTR_ERR(lt9611uxc->reset_gpio);
@@ -1239,18 +1122,6 @@ static int lt9611uxc_gpio_init(struct lt9611uxc *lt9611uxc)
 	if (IS_ERR(lt9611uxc->enable_gpio)) {
 		dev_err(dev, "failed to acquire enable gpio\n");
 		return PTR_ERR(lt9611uxc->enable_gpio);
-	}
-
-	enable_3p3_gpio = devm_gpiod_get_optional(dev, "enable-3p3", GPIOD_OUT_HIGH);
-	if (IS_ERR(enable_3p3_gpio)) {
-		dev_err(dev, "failed to acquire enable 3p3 gpio\n");
-		return PTR_ERR(enable_3p3_gpio);
-	}
-
-	enable_1p2_gpio = devm_gpiod_get_optional(dev, "enable-1p2", GPIOD_OUT_HIGH);
-	if (IS_ERR(enable_1p2_gpio)) {
-		dev_err(dev, "failed to acquire enable 1p2 gpio\n");
-		return PTR_ERR(enable_1p2_gpio);
 	}
 
 	return 0;
@@ -1788,8 +1659,7 @@ static int lt9611uxc_probe(struct i2c_client *client)
 	if (ret)
 		goto err_of_put;
 
-	if (!lt9611uxc->cont_splash_en)
-		lt9611uxc_reset(lt9611uxc);
+	lt9611uxc_reset(lt9611uxc);
 
 	ret = lt9611uxc_read_device_rev(lt9611uxc);
 	if (ret) {

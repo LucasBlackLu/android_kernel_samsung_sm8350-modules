@@ -181,46 +181,92 @@ module_entry(
                               "rotator/sde_rotator_r1_debug.c",
                               "rotator/sde_rotator_r3_debug.c"],
             },
+         "CONFIG_SEC_DISPLAYPORT": [
+            "msm/dp/secdp_sysfs.c",
+            "msm/dp/secdp_logger.c",
+            "msm/dp/secdp_unit_test.c",
+         ],
+         "CONFIG_SEC_DISPLAYPORT_AUX_CONTROL": [
+            "msm/dp/secdp_aux_control.c",
+         ],
+         "CONFIG_SEC_DISPLAYPORT_BIGDATA": [
+            "msm/dp/displayport_bigdata.c",
+         ],
+         "CONFIG_DISPLAY_SAMSUNG": [
+            "msm/samsung/PBA_BOOTING/ss_dsi_panel_PBA_BOOTING_fhd.c",
+            "msm/samsung/ss_dsi_panel_sysfs.c",
+            "msm/samsung/ss_dsi_panel_debug.c",
+            "msm/samsung/ss_dsi_panel_common.c",
+            "msm/samsung/ss_dsi_mdnie_lite_common.c",
+            "msm/samsung/ss_dsi_smart_dimming_common.c",
+            "msm/samsung/ss_interpolation_common.c",
+            "msm/samsung/ss_flash_table_data_common.c",
+            "msm/samsung/ss_dpui_common.c",
+            "msm/samsung/ss_ddi_poc_common.c",
+            "msm/samsung/ss_ddi_spi_common.c",
+            "msm/samsung/ss_copr_common.c",
+            "msm/samsung/ss_wrapper_common.c",
+            "msm/samsung/SELF_DISPLAY/self_display_6W3.c",
+            "msm/samsung/SELF_DISPLAY/self_display_FA7.c",
+            "msm/samsung/SELF_DISPLAY/self_display_FA9.c",
+            "msm/samsung/SELF_DISPLAY/self_display_FAB.c",
+            "msm/samsung/SELF_DISPLAY/self_display_HA8.c",
+            "msm/samsung/SELF_DISPLAY/self_display_HA9.c",
+            "msm/samsung/SELF_DISPLAY/self_display_HAB.c",
+            "msm/samsung/SELF_DISPLAY/self_display_HAC.c",
+            "msm/samsung/SELF_DISPLAY/self_display_HAD.c",
+            "msm/samsung/SELF_DISPLAY/self_display_UM1.c",
+            "msm/samsung/SELF_DISPLAY/self_display_XA0.c",
+            "msm/samsung/SELF_DISPLAY/self_display_XA1.c",
+            "msm/samsung/SELF_DISPLAY/self_display_XA2.c",
+            "msm/samsung/SELF_DISPLAY/self_display_FC1.c",
+            "msm/samsung/SELF_DISPLAY/self_display_SW83109.c",
+            "msm/samsung/SELF_DISPLAY/self_display_SW83109_A73.c",
+            "msm/samsung/SELF_DISPLAY/self_display_SW83109_WM6676Z21.c",
+            "msm/samsung/SELF_DISPLAY/self_display_HAB_AMB667AN01.c",
+            "msm/samsung/SELF_DISPLAY/self_display_HAB_AMB667AN01_A73.c",
+            "msm/samsung/SELF_DISPLAY/self_display_A73_S6E3FC3_AMB667BV01.c",
+            "msm/samsung/SELF_DISPLAY/self_display_FC3.c",
+            "msm/samsung/SELF_DISPLAY/self_display_FAC_AMF670BS01.c",
+            "msm/samsung/MAFPC/ss_dsi_mafpc_FAB.c",
+            "msm/samsung/MAFPC/ss_dsi_mafpc_HAB.c",
+            "msm/samsung/MAFPC/ss_dsi_mafpc_HAC.c",
+            "msm/samsung/MAFPC/ss_dsi_mafpc_HAD.c",
+            "msm/samsung/MAFPC/ss_dsi_mafpc_XA1.c",
+            "msm/samsung/MAFPC/ss_dsi_mafpc_XA2.c",
+            "msm/samsung/MAFPC/ss_dsi_mafpc_FAC_AMF670BS01.c",
+         ],
+         "CONFIG_PANEL_S6E3HAB_AMB677TY01_WQHD": [
+            "msm/samsung/S6E3HAB_AMB677TY01/ss_dsi_interpolation_S6E3HAB_AMB677TY01.c",
+            "msm/samsung/S6E3HAB_AMB677TY01/ss_dsi_panel_S6E3HAB_AMB677TY01.c",
+            "msm/samsung/S6E3HAB_AMB677TY01/ss_dsi_smart_dimming_S6E3HAB_AMB677TY01.c",
+         ],
+         "CONFIG_PANEL_S6E3FAB_AMB667XU01_FHD": [
+            "msm/samsung/S6E3FAB_AMB667XU01/ss_dsi_panel_S6E3FAB_AMB667XU01.c",
+         ],
       },
       deps = [
-         "//vendor/qcom/opensource/mm-drivers:mm_drivers_headers",
+         "//qcom/opensource/mm-drivers:mm_drivers_headers",
       ],
 
       # Configs are handled by config_options = []
       config_deps = {
          "CONFIG_QTI_HW_FENCE" : [
-             "//vendor/qcom/opensource/mm-drivers/hw_fence:%b_msm_hw_fence",
-             "//vendor/qcom/opensource/synx-kernel:%b_modules",
-             "//vendor/qcom/opensource/synx-kernel:synx_headers",
+             "//qcom/opensource/mm-drivers/hw_fence:%b_msm_hw_fence",
+             "//qcom/opensource/synx-kernel:%b_modules",
+             "//qcom/opensource/synx-kernel:synx_headers",
         ],
         "CONFIG_QCOM_SPEC_SYNC" : [
-            "//vendor/qcom/opensource/mm-drivers/sync_fence:%b_sync_fence",
+            "//qcom/opensource/mm-drivers/sync_fence:%b_sync_fence",
         ],
         "CONFIG_MSM_EXT_DISPLAY" : [
-            "//vendor/qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display",
+            "//qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display",
         ],
         "CONFIG_HDCP_QSEECOM" : [
-            "//vendor/qcom/opensource/securemsm-kernel:%b_hdcp_qseecom_dlkm",
+            "//qcom/opensource/securemsm-kernel:%b_hdcp_qseecom_dlkm",
         ],
         "CONFIG_MSM_MMRM" : [
-            "//vendor/qcom/opensource/mmrm-driver:%b_mmrm_driver",
+            "//qcom/opensource/mmrm-driver:%b_mmrm_driver",
         ],
       },
-)
-
-# ---------- LT9611UXC BRIDGE MODULE ----------
-module_entry(
-    name = "lt9611uxc",
-    config_option = "CONFIG_DRM_LT9611UXC",
-    path = None,
-    config_srcs = {
-        "CONFIG_DRM_LT9611UXC": [
-            "bridge-drivers/lt9611uxc.c",
-        ],
-    },
-    config_deps = {
-        "CONFIG_MSM_EXT_DISPLAY": [
-            "//vendor/qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display",
-        ],
-    },
 )

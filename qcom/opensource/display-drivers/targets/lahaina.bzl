@@ -11,25 +11,29 @@ def define_lahaina():
             registry = display_driver_modules,
             modules = [
                 "msm_drm",
-		"lt9611uxc",
         ],
         config_options = [
             "CONFIG_DRM_MSM_SDE",
+            # Samsung port (opt-in after core hooks are ported, see
+            # config/lahainasamsungdisp.conf and SAMSUNG-PORT.tsv):
+            # "CONFIG_DISPLAY_SAMSUNG", "CONFIG_SEC_DISPLAYPORT",
+            # "CONFIG_SEC_DISPLAYPORT_BIGDATA",
+            # "CONFIG_PANEL_S6E3HAB_AMB677TY01_WQHD",
+            # "CONFIG_PANEL_S6E3FAB_AMB667XU01_FHD",
             "CONFIG_SYNC_FILE",
             "CONFIG_DRM_MSM_DSI",
             "CONFIG_DRM_MSM_DP",
-            "CONFIG_DRM_MSM_DP_MST",
+            #"CONFIG_DRM_MSM_DP_MST",
             "CONFIG_DSI_PARSER",
             "CONFIG_DRM_SDE_WB",
             "CONFIG_DRM_SDE_RSC",
             "CONFIG_DRM_MSM_REGISTER_LOGGING",
             "CONFIG_QCOM_MDSS_PLL",
             #"CONFIG_DRM_SDE_VM",
-            "CONFIG_HDCP_QSEECOM",
+            #"CONFIG_HDCP_QSEECOM",
             #"CONFIG_QCOM_WCD939X_I2C",
             "CONFIG_THERMAL_OF",
 	    "CONFIG_MSM_MMRM",
 	    "CONFIG_MSM_EXT_DISPLAY",
-	    "CONFIG_DRM_LT9611UXC",
         ],
 )

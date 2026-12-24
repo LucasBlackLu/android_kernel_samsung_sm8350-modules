@@ -203,7 +203,11 @@ int msm_dss_get_pmic_io_mem(struct platform_device *pdev,
 	of_property_for_each_u32(pdev->dev.of_node, "qcom,pmic-arb-address", val)
 #endif
 	{
+#if defined(CONFIG_SPMI_MSM_PMIC_ARB) && !defined(CONFIG_SPMI_MSM_PMIC_ARB_MODULE)
 		rc = spmi_pmic_arb_map_address(&pdev->dev, val, res);
+#else
+		rc = -ENODEV;
+#endif
 		if (rc < 0) {
 			DEV_ERR("%pS - failed to map pmic address, rc:%d\n",
 						    __func__, rc);
@@ -683,9 +687,10 @@ void msm_dss_mmrm_deregister(struct device *dev,
 EXPORT_SYMBOL_GPL(msm_dss_mmrm_deregister);
 #endif
 
-int msm_dss_single_clk_set_rate(struct dss_clk *clk)
+int msm_dss_single_clk_set_rate(struct dss_clk *clk, struct device *dev)
 {
 	int rc = 0;
+	struct opp_table *opp_table = NULL;
 
 	if (!clk) {
 		DEV_ERR("invalid clk struct\n");
@@ -705,12 +710,22 @@ int msm_dss_single_clk_set_rate(struct dss_clk *clk)
 	if (clk->type != DSS_CLK_AHB &&
 	    clk->type != DSS_CLK_MMRM &&
 	    !clk->mmrm.flags) {
-		rc = clk_set_rate(clk->clk, clk->rate);
-		if (rc)
-			DEV_ERR("%pS->%s: %s failed. rc=%d\n",
-					__builtin_return_address(0),
-					__func__,
-					clk->clk_name, rc);
+		opp_table = dev_pm_opp_get_opp_table(dev);
+		if (!IS_ERR(opp_table)) {
+			rc = dev_pm_opp_set_rate(dev, clk->rate);
+			if (rc)
+				DEV_ERR("%pS->%s: %s failed. rc=%d\n",
+						__builtin_return_address(0),
+						__func__,
+						clk->clk_name, rc);
+		} else {
+			rc = clk_set_rate(clk->clk, clk->rate);
+			if (rc)
+				DEV_ERR("%pS->%s: %s failed. rc=%d\n",
+						__builtin_return_address(0),
+						__func__,
+						clk->clk_name, rc);
+		}
 	} else if (clk->type == DSS_CLK_MMRM) {
 		struct mmrm_client_data client_data;
 
@@ -748,13 +763,13 @@ int msm_dss_single_clk_set_rate(struct dss_clk *clk)
 } /* msm_dss_single_clk_set_rate */
 EXPORT_SYMBOL_GPL(msm_dss_single_clk_set_rate);
 
-int msm_dss_clk_set_rate(struct dss_clk *clk_arry, int num_clk)
+int msm_dss_clk_set_rate(struct dss_clk *clk_arry, int num_clk, struct device *dev)
 {
 	int i, rc = 0;
 
 	for (i = 0; i < num_clk; i++) {
 		if (clk_arry[i].clk) {
-			rc = msm_dss_single_clk_set_rate(&clk_arry[i]);
+			rc = msm_dss_single_clk_set_rate(&clk_arry[i], dev);
 			if (rc)
 				break;
 		} else {

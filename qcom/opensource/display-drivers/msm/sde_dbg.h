@@ -556,4 +556,10 @@ void sde_rsc_debug_dump(u32 mux_sel);
  */
 void sde_dbg_update_dump_mode(bool enable_coredump);
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+void ss_sde_dbg_debugfs_open(void);
+ssize_t ss_sde_evtlog_dump_read(struct file *file, char __user *buff,
+		size_t count, loff_t *ppos);
+#endif
+
 #endif /* SDE_DBG_H_ */

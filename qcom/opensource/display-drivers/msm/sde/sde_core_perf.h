@@ -11,11 +11,7 @@
 #include <linux/dcache.h>
 #include <linux/mutex.h>
 #include <drm/drm_crtc.h>
-#if IS_ENABLED(CONFIG_QCOM_LLCC)
-#include <linux/soc/qcom/llcc-qcom.h>
-#else
 #include "qcom_display_internal.h"
-#endif
 
 #include "sde_hw_catalog.h"
 #include "sde_power_handle.h"
@@ -201,5 +197,9 @@ int sde_core_perf_init(struct sde_core_perf *perf,
  */
 int sde_core_perf_debugfs_init(struct sde_core_perf *perf,
 		struct dentry *parent);
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+int ss_set_normal_sde_core_clk(struct drm_device *ddev);
+#endif
 
 #endif /* _SDE_CORE_PERF_H_ */

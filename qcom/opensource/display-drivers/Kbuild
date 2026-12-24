@@ -10,5 +10,9 @@ LINUXINCLUDE    += \
 		   -I$(DISPLAY_ROOT)/../recipe-sysroot/usr/include/
 USERINCLUDE     += -I$(DISPLAY_ROOT)/include/uapi/display
 
-obj-$(CONFIG_DRM_MSM) += msm/
-obj-$(CONFIG_DRM_MSM) += bridge-drivers/
+ifneq (,$(filter y,$(CONFIG_ARCH_LAHAINA) $(CONFIG_ARCH_YUPIK)))
+subdir-ccflags-y += -DCONFIG_MSM_MMRM=1
+endif
+subdir-ccflags-y += -Wno-missing-prototypes
+
+obj-m += msm/

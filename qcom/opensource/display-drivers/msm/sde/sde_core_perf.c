@@ -931,6 +931,46 @@ static u64 _sde_core_perf_get_core_clk_rate(struct sde_kms *kms)
 	return clk_rate;
 }
 
+int ss_set_normal_sde_core_clk(struct drm_device *ddev)
+{
+	struct msm_drm_private *priv;
+	struct sde_kms *sde_kms;
+	struct sde_core_perf *perf;
+	u64 clk_rate = 0;
+	int ret;
+
+	if (!ddev || !ddev->dev_private) {
+		SDE_ERROR("invalid ddev\n");
+		return -EINVAL;
+	}
+
+	priv = ddev->dev_private;
+	if (!priv->kms) {
+		SDE_ERROR("invalid kms\n");
+		return -EINVAL;
+	}
+
+	sde_kms = to_sde_kms(priv->kms);
+	perf = &sde_kms->perf;
+	if (!perf) {
+		SDE_ERROR("invalid perf\n");
+		return -ENODEV;
+	}
+
+	pm_runtime_get_sync(ddev->dev);
+	clk_rate = _sde_core_perf_get_core_clk_rate(sde_kms);
+	ret = sde_power_clk_set_rate(perf->phandle, perf->clk_name,
+			clk_rate, 0);
+	if (ret)
+		SDE_ERROR("failed to set %s clock rate %llu, ret: %d\n",
+				perf->clk_name, clk_rate, ret);
+	pm_runtime_put_sync(ddev->dev);
+
+	SDE_INFO("set normal core clk %llu hz\n", clk_rate);
+
+	return ret;
+}
+
 static void _sde_core_perf_crtc_update_check(struct drm_crtc *crtc,
 		int params_changed,
 		int *update_bus, int *update_clk)

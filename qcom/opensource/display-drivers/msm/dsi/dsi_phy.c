@@ -1485,6 +1485,20 @@ void dsi_phy_pll_parse_dfps_data(struct msm_dsi_phy *phy)
 	dsi_pll_parse_dfps_data(phy->pdev, phy->pll);
 }
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+void dsi_phy_store_str(struct msm_dsi_phy *phy, u32 *val)
+{
+	if (phy && phy->hw.ops.store_str)
+		phy->hw.ops.store_str(&phy->hw, val);
+}
+
+void dsi_phy_store_emphasis(struct msm_dsi_phy *phy, u32 *val)
+{
+	if (phy && phy->hw.ops.store_emphasis)
+		phy->hw.ops.store_emphasis(&phy->hw, val);
+}
+#endif
+
 void dsi_phy_drv_register(void)
 {
 	platform_driver_register(&dsi_phy_platform_driver);
