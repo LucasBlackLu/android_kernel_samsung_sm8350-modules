@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Build the CLO 6.12 LAHAINA vendor modules used by Samsung SM8350 (t2q).
+# Build the CLO 6.12 LAHAINA vendor modules used by Samsung SM8350
+# (Galaxy S21 / S21+ / S21 Ultra: o1q / t2q / p3q).
 # This is the single external module entry point consumed by
 # vendor/lineage/build/tasks/kernel.mk (TARGET_KERNEL_EXT_MODULES := .).
 

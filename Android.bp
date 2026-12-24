@@ -1,4 +1,4 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// GKI 2.0 vendor modules repo for Samsung SM8350 (t2q) on CLO 6.12
+// GKI 2.0 vendor modules repo for Samsung SM8350 (o1q / t2q / p3q) on CLO 6.12
 soong_namespace {
 }
