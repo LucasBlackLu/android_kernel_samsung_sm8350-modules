@@ -61,13 +61,13 @@ def _define_module(target, variant):
 
     if target == "pineapple":
         deps.extend([
-            "//vendor/qcom/opensource/synx-kernel:synx_headers",
-            "//vendor/qcom/opensource/synx-kernel:{}_modules".format(tv),
-            "//vendor/qcom/opensource/securemsm-kernel:smcinvoke_kernel_headers",
-            "//vendor/qcom/opensource/securemsm-kernel:smmu_proxy_headers",
-            "//vendor/qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
-            "//vendor/qcom/opensource/securemsm-kernel:{}_smmu_proxy_dlkm".format(tv),
-            "//vendor/qcom/opensource/mmrm-driver:{}_mmrm_driver".format(tv),
+            "//qcom/opensource/synx-kernel:synx_headers",
+            "//qcom/opensource/synx-kernel:{}_modules".format(tv),
+            "//qcom/opensource/securemsm-kernel:smcinvoke_kernel_headers",
+            "//qcom/opensource/securemsm-kernel:smmu_proxy_headers",
+            "//qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
+            "//qcom/opensource/securemsm-kernel:{}_smmu_proxy_dlkm".format(tv),
+            "//qcom/opensource/mmrm-driver:{}_mmrm_driver".format(tv),
         ])
 
     if target == "lahaina": deps.extend([])
@@ -223,11 +223,7 @@ def _define_module(target, variant):
                     "drivers/cam_sensor_module/cam_ir_led/cam_ir_led_dev.c",
                     "drivers/cam_sensor_module/cam_ir_led/cam_ir_led_core.c",
                     "drivers/cam_sensor_module/cam_ir_led/cam_ir_led_soc.c",
-                    "drivers/cam_sensor_module/cam_dp_bdg_lt7911d/cam_dp_bdg_lt7911d_core.c",
-                    "drivers/cam_sensor_module/cam_dp_bdg_lt7911d/cam_dp_bdg_lt7911d_dev.c",
-                    "drivers/cam_sensor_module/cam_hdmi_bdg_lt6911uxe/cam_hdmi_bdg_lt6911uxe_dev.c",
-                    "drivers/cam_sensor_module/cam_hdmi_bdg_lt6911uxe/cam_hdmi_bdg_lt6911uxe_core.c",
-                    "drivers/cam_sensor_module/hdmidp-in-uevent/msm_hdmidp_in_extcon.c",
+
                 ],
             },
             "CONFIG_SPECTRA_CUSTOM": {

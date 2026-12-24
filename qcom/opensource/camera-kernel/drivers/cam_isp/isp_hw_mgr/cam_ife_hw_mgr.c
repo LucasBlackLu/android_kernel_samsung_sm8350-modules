@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/slab.h>
@@ -1788,7 +1788,7 @@ static int cam_ife_hw_mgr_acquire_csid_hw(
 	bool   try_again;
 	bool   is_rdi = false;
 	int    tries;
-	enum cam_ife_pix_path_res_id rdis[CAM_IFE_CSID_RDI_MAX] = {CAM_IFE_PIX_PATH_RES_RDI_0};
+	enum cam_ife_pix_path_res_id rdis[CAM_IFE_CSID_RDI_MAX];
 
 
 	if (!ife_hw_mgr || !csid_acquire) {
@@ -1806,7 +1806,7 @@ static int cam_ife_hw_mgr_acquire_csid_hw(
 		for (i = CAM_IFE_PIX_PATH_RES_RDI_0;
 			i <= CAM_IFE_PIX_PATH_RES_RDI_3;
 			i++) {
-			if ((tries < CAM_IFE_CSID_RDI_MAX-1) && (i != csid_acquire->res_id))
+			if (i != csid_acquire->res_id)
 				rdis[tries++] = i;
 		}
 	}
@@ -1871,7 +1871,7 @@ static int cam_ife_mgr_attempt_reuse_cid_res(
 	int try_again = true;
 	bool is_rdi = false;
 	int tries;
-	enum cam_ife_pix_path_res_id rdis[CAM_IFE_CSID_RDI_MAX] = {CAM_IFE_PIX_PATH_RES_RDI_0};
+	enum cam_ife_pix_path_res_id rdis[CAM_IFE_CSID_RDI_MAX];
 
 	in_port = csid_acquire->in_port;
 
@@ -1886,7 +1886,7 @@ static int cam_ife_mgr_attempt_reuse_cid_res(
 		for (i = CAM_IFE_PIX_PATH_RES_RDI_0;
 			i <= CAM_IFE_PIX_PATH_RES_RDI_3;
 			i++) {
-			if ((tries < CAM_IFE_CSID_RDI_MAX-1) && (i != csid_acquire->res_id))
+			if (i != csid_acquire->res_id)
 				rdis[tries++] = i;
 		}
 	}
@@ -2036,8 +2036,13 @@ static int cam_ife_mgr_acquire_cid_res(
 		ife_ctx->is_fe_enabled, in_port->usage_type,
 		ife_ctx->dsp_enabled, csid_acquire.node_res);
 
-	rc = cam_ife_hw_mgr_acquire_csid_hw(ife_hw_mgr,
+	if (ife_ctx->is_fe_enabled ||
+		ife_ctx->dsp_enabled)
+		rc = cam_ife_hw_mgr_acquire_csid_hw(ife_hw_mgr,
 			&csid_acquire, true, ife_ctx->dynamic_rdi_alloc);
+	else
+		rc = cam_ife_hw_mgr_acquire_csid_hw(ife_hw_mgr,
+			&csid_acquire, false, ife_ctx->dynamic_rdi_alloc);
 
 	if (rc || !csid_acquire.node_res) {
 		CAM_ERR(CAM_ISP, "No %d paths available rc %d rsrc %p",
@@ -6739,6 +6744,7 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 
 	struct cam_ife_hw_mgr_ctx               *ctx;
 	struct cam_ife_hw_mgr                   *hw_mgr;
+	struct cam_kmd_buf_info                  kmd_buf;
 	uint32_t                                 i;
 	bool                                     fill_fence = true;
 	bool                                     frame_header_enable = false;
@@ -6767,13 +6773,12 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 		return rc;
 
 	/* Pre parse the packet*/
-	rc = cam_packet_util_get_kmd_buffer(prepare->packet,
-			&prepare_hw_data->kmd_cmd_buff_info);
+	rc = cam_packet_util_get_kmd_buffer(prepare->packet, &kmd_buf);
 	if (rc)
 		return rc;
 
 	if (ctx->custom_config & CAM_IFE_CUSTOM_CFG_FRAME_HEADER_TS) {
-		rc = cam_ife_mgr_util_insert_frame_header(&prepare_hw_data->kmd_cmd_buff_info,
+		rc = cam_ife_mgr_util_insert_frame_header(&kmd_buf,
 			prepare_hw_data);
 		if (rc)
 			return rc;
@@ -6821,7 +6826,7 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 			change_base_info.cdm_id = ctx->cdm_id;
 			rc = cam_isp_add_change_base(prepare,
 				&ctx->res_list_ife_src,
-				&change_base_info, &prepare_hw_data->kmd_cmd_buff_info);
+				&change_base_info, &kmd_buf);
 			if (rc) {
 				CAM_ERR(CAM_ISP,
 				"Failed in change base i=%d, idx=%d, rc=%d",
@@ -6831,8 +6836,7 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 		}
 		/* get command buffers */
 		if (ctx->base[i].split_id != CAM_ISP_HW_SPLIT_MAX) {
-			rc = cam_isp_add_command_buffers(prepare,
-				&prepare_hw_data->kmd_cmd_buff_info,
+			rc = cam_isp_add_command_buffers(prepare, &kmd_buf,
 				&ctx->base[i],
 				cam_isp_packet_generic_blob_handler,
 				ctx->res_list_ife_out, max_ife_out_res);
@@ -6858,7 +6862,7 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 			hw_mgr->mgr_common.img_iommu_hdl,
 			hw_mgr->mgr_common.img_iommu_hdl_secure,
 			prepare, ctx->base[i].idx,
-			&prepare_hw_data->kmd_cmd_buff_info, ctx->res_list_ife_out,
+			&kmd_buf, ctx->res_list_ife_out,
 			&ctx->res_list_ife_in_rd,
 			max_ife_out_res, fill_fence,
 			&frame_header_info);
@@ -6969,7 +6973,7 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 		if (!ctx->internal_cdm) {
 			rc = cam_isp_add_change_base(prepare,
 				&ctx->res_list_ife_src,
-				&change_base_info, &prepare_hw_data->kmd_cmd_buff_info);
+				&change_base_info, &kmd_buf);
 
 			if (rc) {
 				CAM_ERR(CAM_ISP,
@@ -6980,7 +6984,7 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 		}
 		/*Add reg update */
 		rc = cam_isp_add_reg_update(prepare, &ctx->res_list_ife_src,
-			ctx->base[i].idx, &prepare_hw_data->kmd_cmd_buff_info);
+			ctx->base[i].idx, &kmd_buf);
 
 		if (rc) {
 			CAM_ERR(CAM_ISP,
@@ -6994,7 +6998,7 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 	if (prepare->num_out_map_entries && prepare->num_in_map_entries &&
 		ctx->is_offline) {
 		rc = cam_isp_add_go_cmd(prepare, &ctx->res_list_ife_in_rd,
-			ctx->base[i].idx, &prepare_hw_data->kmd_cmd_buff_info);
+			ctx->base[i].idx, &kmd_buf);
 		if (rc)
 			CAM_ERR(CAM_ISP,
 				"Add GO_CMD faled i: %d, idx: %d, rc: %d",

@@ -206,12 +206,7 @@ static int cam_sfe_probe(struct platform_device *pdev)
 	return rc;
 }
 
-static int cam_sfe_remove(struct platform_device *pdev)
-#if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
-int cam_sfe_remove(struct platform_device *pdev)
-#else
-void cam_sfe_remove(struct platform_device *pdev)
-#endif
+static void cam_sfe_remove(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &cam_sfe_component_ops);
 #if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
