@@ -878,9 +878,10 @@ static int submit_req(struct qcedev_async_req *qcedev_areq,
 			if ((req_wait == 0) || (req_wait == -ERESTARTSYS)) {
 				pr_err("%s: request timed out, req_wait = %d\n",
 						__func__, req_wait);
-				list_del_init(&qcedev_areq->list);
+				list_del(&qcedev_areq->list);
+				podev->active_command = NULL;
 				spin_unlock_irqrestore(&podev->lock, flags);
-				return req_wait == 0 ? -ETIMEDOUT : req_wait;
+				return qcedev_areq->err;
 			}
 		}
 	} while (qcedev_areq->state != QCEDEV_REQ_SUBMITTED);
@@ -2157,13 +2158,6 @@ qcedev_check_extended_cipher_params(struct qcedev_extended_cipher_req *req,
 	if (!is_valid_alg_mode(req->alg, req->mode)) {
 		pr_err("%s: Invalid algorithm %d, and mode %d pair\n", __func__,
 		       (uint32_t)req->alg, (uint32_t)req->mode);
-		goto error;
-	}
-
-	if (!(QCEDEV_OFFLOAD_HLOS_HLOS <= req->op && QCEDEV_OFFLOAD_OPER_LAST > req->op)) {
-		pr_err("%s: Invalid op = %d, %d <= op < %d\n", __func__,
-		       req->op, QCEDEV_OFFLOAD_HLOS_HLOS,
-		       QCEDEV_OFFLOAD_OPER_LAST);
 		goto error;
 	}
 

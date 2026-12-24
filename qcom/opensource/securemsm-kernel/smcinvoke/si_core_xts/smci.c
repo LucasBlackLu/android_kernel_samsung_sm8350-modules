@@ -1440,7 +1440,7 @@ static const struct file_operations server_fops = {
 
 static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned long arg)
 {
-	int ret;
+	int i, ret;
 
 	struct si_object *object = filp->private_data;
 
@@ -1545,8 +1545,6 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 	if (ret) {
 		pr_err("si_object_do_invoke failed %d, %d.\n", ret, u_req.result);
 
-/* Don't compile for 6.11.x+ versions */
-#if KERNEL_VERSION(6, 11, 0) > LINUX_VERSION_CODE
 		if (u_req.result) {
 			if (ret == -EINVAL || ret == -ENOMEM ||	ret == -ENOSPC) {
 
@@ -1554,7 +1552,7 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 
 				marshal_in_req_cleanup(u, 0);
 
-				for (int i = 0; u[i].type; i++) {
+				for (i = 0; u[i].type; i++) {
 					if (u[i].type == SI_AT_IO &&
 						typeof_si_object(u[i].o) != SI_OT_USER)
 						put_si_object(u[i].o);
@@ -1563,7 +1561,7 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 				goto out_failed;
 			}
 		}
-#endif
+
 		/* SI-CORE made an unsuccessful invocation. */
 		/* ret == -EINVAL || ret == -ENOMEM && !u_req.result: Marshal out failed.
 		 * ret == -EAGAIN || ret == -ENODEV: QTEE communication failed.
@@ -1796,30 +1794,12 @@ exit_unreg_chrdev_region:
 	return ret;
 }
 
-#if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
-static int smcinvoke_remove(struct platform_device *pdev)
-#else
-static void smcinvoke_remove(struct platform_device *pdev)
-#endif
-{
-	int count = 1;
-
-	device_destroy(driver_class, smcinvoke_device_no);
-	cdev_del(&smcinvoke_cdev);
-	class_destroy(driver_class);
-	unregister_chrdev_region(smcinvoke_device_no, count);
-#if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
-	return 0;
-#endif
-}
-
 static const struct of_device_id smcinvoke_match[] = {
 	{ .compatible = "qcom,smcinvoke", }, {},
 };
 
 static struct platform_driver smcinvoke_plat_driver = {
 	.probe = smcinvoke_probe,
-	.remove = smcinvoke_remove,
 	.driver = {
 		.name = "smcinvoke",
 		.of_match_table = smcinvoke_match,
@@ -1838,3 +1818,4 @@ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 MODULE_IMPORT_NS(DMA_BUF);
 #endif
 MODULE_SOFTDEP("pre: si_core_module");
+MODULE_SOFTDEP("pre: mem_object");

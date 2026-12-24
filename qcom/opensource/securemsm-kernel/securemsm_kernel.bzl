@@ -77,6 +77,7 @@ def define_target_variant_modules(target, variant, modules, extra_options = [], 
             "//soc-repo:{}/drivers/firmware/qcom/qcom-scm".format(kernel_build_variant),
             "//soc-repo:{}/drivers/firmware/qcom/si_core/si_core_module".format(kernel_build_variant),
             "//soc-repo:{}/drivers/iommu/qcom_iommu_util".format(kernel_build_variant),
+            "//soc-repo:{}/drivers/firmware/qcom/si_core/mem_object".format(kernel_build_variant),
             "//soc-repo:{}/drivers/virt/gunyah/gh_msgq".format(kernel_build_variant),
             "//soc-repo:{}/drivers/dma-buf/heaps/qcom_dma_heaps".format(kernel_build_variant),
         ],
@@ -86,15 +87,14 @@ def define_target_variant_modules(target, variant, modules, extra_options = [], 
         "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(tv),
         "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}".format(tv),
     })
-    if not vm_target or target == "alor-le" or target == "bengal-le":
+    if not vm_target:
         deps += select({
             "//build/kernel/kleaf:socrepo_true": [
                 "//soc-repo:{}/drivers/soc/qcom/sps/sps_drv".format(kernel_build_variant),
             ],
             "//build/kernel/kleaf:socrepo_false": [],
         })
-    qseecom_proxy_targets = ["sun", "canoe", "vienna", "qcs610", "monaco", "alor-le", "malabar", "seraph", "vienna-le", "bengal", "shikra", "lahaina", "bengal-le", "waipio", "autogvm"]
-    if target in qseecom_proxy_targets:
+    if target == "sun" or target == "canoe" or target == "vienna":
         deps += select({
             "//build/kernel/kleaf:socrepo_true": [
                 "//soc-repo:{}/drivers/misc/qseecom_proxy".format(kernel_build_variant),
@@ -148,14 +148,11 @@ def define_target_variant_modules(target, variant, modules, extra_options = [], 
     )
 
 def define_consolidate_gki_modules(target, modules, extra_options = [], config_option = None):
-    # List of targets for which vm_target should be False
-    le_targets = ["vienna-le"]
-    vm_target = False if target in le_targets else True
     define_target_variant_modules(target, "consolidate", modules, extra_options, config_option)
     define_target_variant_modules(target, "gki", modules, extra_options, config_option)
     define_target_variant_modules(target, "perf", modules, extra_options, config_option)
-    define_target_variant_modules(target, "debug-defconfig", modules, extra_options, config_option, vm_target = vm_target)
-    define_target_variant_modules(target, "defconfig", modules, extra_options, config_option, vm_target = vm_target)
+    define_target_variant_modules(target, "debug-defconfig", modules, extra_options, config_option, vm_target = True)
+    define_target_variant_modules(target, "defconfig", modules, extra_options, config_option, vm_target = True)
 
 def define_vm_modules(target, modules, extra_options = [], config_option = None):
     define_target_variant_modules(target, "debug-defconfig", modules, extra_options, config_option, vm_target = True)

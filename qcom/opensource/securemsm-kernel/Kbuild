@@ -1,8 +1,3 @@
-ifeq ($(TARGET_MACHINE), seraph)
-LINUXINCLUDE := $(SOCINCLUDE) \
-                $(LINUXINCLUDE)
-endif
-
 LINUXINCLUDE += -I$(SSG_MODULE_ROOT)/ \
                 -I$(SSG_MODULE_ROOT)/linux/ \
                 -I$(SSG_MODULE_ROOT)/include/linux/ \
@@ -15,7 +10,7 @@ ifneq ($(CONFIG_ARCH_QTI_VM), y)
 endif
 
 #Enable Qseecom if CONFIG_ARCH_KHAJE OR CONFIG_ARCH_KHAJE or CONFIG_QTI_QUIN_GVM is set to y
-ifneq (, $(filter y, $(CONFIG_QTI_QUIN_GVM) $(CONFIG_ARCH_KHAJE) $(CONFIG_ARCH_SA8155) $(CONFIG_ARCH_BLAIR) $(CONFIG_ARCH_SA6155) $(CONFIG_ARCH_MONACO) $(CONFIG_ARCH_SM6150) $(CONFIG_ARCH_WAIPIO)))
+ifneq (, $(filter y, $(CONFIG_QTI_QUIN_GVM) $(CONFIG_ARCH_KHAJE) $(CONFIG_ARCH_SA8155) $(CONFIG_ARCH_BLAIR) $(CONFIG_ARCH_SA6155) $(CONFIG_ARCH_MONACO) $(CONFIG_ARCH_SM6150)))
     include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_qseecom.conf
     LINUXINCLUDE += -include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_qseecom.h
 else
@@ -37,13 +32,13 @@ include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_smcinvoke.conf
 LINUXINCLUDE += -include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_smcinvoke.h
 
 obj-$(CONFIG_QCOM_SMCINVOKE) += smcinvoke_dlkm.o
-ifneq ($(filter y m,$(CONFIG_QCOM_SI_CORE)),)
+ifneq ($(CONFIG_QCOM_SI_CORE), y)
+    smcinvoke_dlkm-objs := smcinvoke/compat/smcinvoke_kernel.o
+    smcinvoke_dlkm-objs += smcinvoke/compat/smcinvoke.o
+else
     smcinvoke_dlkm-objs := smcinvoke/si_core_xts/qseecom.o
     smcinvoke_dlkm-objs += smcinvoke/si_core_xts/smci_kernel.o
     smcinvoke_dlkm-objs += smcinvoke/si_core_xts/smci.o
-else
-    smcinvoke_dlkm-objs := smcinvoke/compat/smcinvoke_kernel.o
-    smcinvoke_dlkm-objs += smcinvoke/compat/smcinvoke.o
 endif
 
 obj-$(CONFIG_QTI_TZ_LOG) += tz_log_dlkm.o
@@ -65,7 +60,7 @@ hdcp_qseecom_dlkm-objs := hdcp/hdcp_main.o hdcp/hdcp_smcinvoke.o hdcp/hdcp_qseec
 obj-$(CONFIG_HW_RANDOM_MSM_LEGACY) += qrng_dlkm.o
 qrng_dlkm-objs := qrng/msm_rng.o
 
-ifneq (, $(filter y, $(ARCH_QTI_VM) $(CONFIG_ARCH_PINEAPPLE) $(CONFIG_ARCH_SUN) $(CONFIG_ARCH_PARROT) $(CONFIG_ARCH_LAHAINA) $(CONFIG_ARCH_CANOE) $(CONFIG_ARCH_SERAPH)))
+ifneq (, $(filter y, $(ARCH_QTI_VM) $(CONFIG_ARCH_PINEAPPLE) $(CONFIG_ARCH_SUN) $(CONFIG_ARCH_PARROT) $(CONFIG_ARCH_LAHAINA) $(CONFIG_ARCH_YUPIK) $(CONFIG_ARCH_CANOE)))
     include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_smmu_proxy.conf
     LINUXINCLUDE += -include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_smmu_proxy.h
 
@@ -96,7 +91,7 @@ ifeq ($(enable_qcedev_fe),y)
     LINUXINCLUDE += -include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_qcedev_fe.h
 
     obj-$(CONFIG_QCEDEV_FE) += qcedev_fe_dlkm.o
-    qcedev_fe_dlkm-objs := qcedev_fe/qcedev_fe.o qcedev_fe/qcedev_fe_virt.o
+    qcedev_fe_dlkm-objs := qcedev_fe/qcedev_fe.o qcedev_fe/qcedev_smmu.o
 endif
 
 
@@ -109,20 +104,10 @@ ifneq ($(CONFIG_DISABLE_TEST_MODULES), y)
     obj-m += tornado_mod.o
     tornado_mod-objs := securemsm_tests/tornado_mod/tornado_mod.o
 
-    obj-m += seccam_test_driver.o
-    seccam_test_driver-objs := securemsm_tests/seccam_test_driver/seccam_test_driver.o
-endif
-
-ifeq ($(ENABLE_HDCP_TEST), true)
     KBUILD_CPPFLAGS += -DCONFIG_HDCP_QSEECOM
     obj-m += hdcp2p2_test.o
     hdcp2p2_test-objs := securemsm_tests/hdcp2p2_test/hdcp2p2_test.o
-endif
 
-ifneq ($(CONFIG_ARCH_QTI_VM), y)
-    include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_hibernate_tzdata_mgr.conf
-    LINUXINCLUDE += -include $(SSG_MODULE_ROOT)/config/sec-kernel_defconfig_hibernate_tzdata_mgr.h
-
-    obj-$(CONFIG_HIBERNATE_TZDATA_MGR) += hibernate_tzdata_mgr_dlkm.o
-    hibernate_tzdata_mgr_dlkm-objs := hibernate_tzdata_mgr/hibernate_tzdata_mgr.o
+    obj-m += seccam_test_driver.o
+    seccam_test_driver-objs := securemsm_tests/seccam_test_driver/seccam_test_driver.o
 endif

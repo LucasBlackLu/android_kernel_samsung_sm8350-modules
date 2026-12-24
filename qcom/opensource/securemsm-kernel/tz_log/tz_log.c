@@ -446,8 +446,6 @@ enum tzdbg_stats_type {
 	TZDBG_HYP_LOG,
 	TZDBG_RM_LOG,
 	TZDBG_TME_LOG,
-	TZDBG_LOG_2ND,
-	TZDBG_QSEE_LOG_2ND,
 	TZDBG_STATS_MAX
 };
 
@@ -522,8 +520,6 @@ static struct tzdbg tzdbg = {
 	.stat[TZDBG_HYP_LOG].name = "hyp_log",
 	.stat[TZDBG_RM_LOG].name = "rm_log",
 	.stat[TZDBG_TME_LOG].name = "tme_log",
-	.stat[TZDBG_LOG_2ND].name = "log_2nd",
-	.stat[TZDBG_QSEE_LOG_2ND].name = "qsee_log_2nd",
 };
 
 static struct tzdbg_log_t *g_qsee_log;
@@ -787,7 +783,7 @@ static int _disp_tz_interrupt_stats(void)
 	return len;
 }
 
-static int _disp_tz_log_stats_legacy(int tz_id)
+static int _disp_tz_log_stats_legacy(void)
 {
 	int len = 0;
 	unsigned char *ptr;
@@ -800,7 +796,7 @@ static int _disp_tz_log_stats_legacy(int tz_id)
 	len += scnprintf(tzdbg.disp_buf, (debug_rw_buf_size - 1) - len,
 							"%s\n", ptr);
 
-	tzdbg.stat[tz_id].data = tzdbg.disp_buf;
+	tzdbg.stat[TZDBG_LOG].data = tzdbg.disp_buf;
 	return len;
 }
 
@@ -1087,9 +1083,9 @@ static int _disp_log_stats(struct tzdbg_log_t *log,
 		if (t != 0) {
 			/* Some event woke us up, so let's quit */
 			return 0;
-		}
+}
 
-		if (buf_idx == TZDBG_LOG || buf_idx == TZDBG_LOG_2ND) {
+		if (buf_idx == TZDBG_LOG) {
 			mutex_lock(&tzdbg_mutex);
 			memcpy_fromio((void *)tzdbg.diag_buf, tzdbg.virt_iobase,
 						debug_rw_buf_size);
@@ -1298,7 +1294,7 @@ static int _disp_log_stats_v2(struct tzdbg_log_v2_t *log,
 			return 0;
 		}
 
-		if (buf_idx == TZDBG_LOG || buf_idx == TZDBG_LOG_2ND) {
+		if (buf_idx == TZDBG_LOG) {
 			mutex_lock(&tzdbg_mutex);
 			memcpy_fromio((void *)tzdbg.diag_buf, tzdbg.virt_iobase,
 						debug_rw_buf_size);
@@ -1541,40 +1537,7 @@ static int check_tz_qsee_log_state(struct tzdbg_log_t *log, struct tzdbg_log_pos
 	return ret;
 }
 
-static int _disp_tz_log_stats(size_t count, bool check_log_state)
-{
-	static struct tzdbg_log_pos_v2_t log_start_v2 = {0};
-	static struct tzdbg_log_pos_t log_start = {0};
-	struct tzdbg_log_v2_t *log_v2_ptr;
-	struct tzdbg_log_t *log_ptr;
-
-	log_ptr = (struct tzdbg_log_t *)((unsigned char *)tzdbg.diag_buf +
-			tzdbg.diag_buf->ring_off -
-			offsetof(struct tzdbg_log_t, log_buf));
-
-	log_v2_ptr = (struct tzdbg_log_v2_t *)((unsigned char *)tzdbg.diag_buf +
-			tzdbg.diag_buf->ring_off -
-			offsetof(struct tzdbg_log_v2_t, log_buf));
-
-	pr_debug("log_start: [wrap,offset]:[0x%x, 0x%x], log_start_v2: [wrap,offset]: [0x%x, 0x%x]\n",
-		log_start.wrap, log_start.offset, log_start_v2.wrap, log_start_v2.offset);
-
-	pr_debug("log_ptr: [wrap,offset]:[0x%x, 0x%x], log_v2_ptr: [wrap,offset]:[0x%x, 0x%x]\n",
-		log_ptr->log_pos.wrap, log_ptr->log_pos.offset,
-		log_v2_ptr->log_pos.wrap, log_v2_ptr->log_pos.offset);
-
-	if (check_log_state)
-		return check_tz_qsee_log_state(log_ptr, &log_start, log_v2_ptr, &log_start_v2);
-
-	if (!tzdbg.is_enlarged_buf)
-		return _disp_log_stats(log_ptr, &log_start,
-				tzdbg.diag_buf->ring_len, count, TZDBG_LOG);
-
-	return _disp_log_stats_v2(log_v2_ptr, &log_start_v2,
-			tzdbg.diag_buf->ring_len, count, TZDBG_LOG);
-}
-
-static int _disp_tz_log_stats_2nd(struct clients_info_t *clients_info,
+static int _disp_tz_log_stats(struct clients_info_t *clients_info,
 		size_t count, bool check_log_state)
 {
 	struct tzdbg_log_v2_t *log_v2_ptr;
@@ -1602,10 +1565,10 @@ static int _disp_tz_log_stats_2nd(struct clients_info_t *clients_info,
 
 	if (!tzdbg.is_enlarged_buf)
 		return _disp_log_stats(log_ptr, &clients_info->log_start,
-				tzdbg.diag_buf->ring_len, count, TZDBG_LOG_2ND);
+				tzdbg.diag_buf->ring_len, count, TZDBG_LOG);
 
 	return _disp_log_stats_v2(log_v2_ptr, &clients_info->log_start_v2,
-			tzdbg.diag_buf->ring_len, count, TZDBG_LOG_2ND);
+			tzdbg.diag_buf->ring_len, count, TZDBG_LOG);
 }
 
 static int _disp_hyp_log_stats(size_t count)
@@ -1682,7 +1645,7 @@ static int _disp_rm_log_stats(size_t count)
 	return __disp_rm_log_stats(log_ptr, log_len);
 }
 
-static int _disp_qsee_log_stats_2nd(struct clients_info_t *clients_info,
+static int _disp_qsee_log_stats(struct clients_info_t *clients_info,
 		size_t count, bool check_log_state)
 {
 	if (!tzdbg.tz_qsee_plain_log_enabled)
@@ -1703,38 +1666,9 @@ static int _disp_qsee_log_stats_2nd(struct clients_info_t *clients_info,
 	if (!tzdbg.is_enlarged_buf)
 		return _disp_log_stats(g_qsee_log, &clients_info->log_start,
 			QSEE_LOG_BUF_SIZE - sizeof(struct tzdbg_log_pos_t),
-			count, TZDBG_QSEE_LOG_2ND);
-
-	return _disp_log_stats_v2(g_qsee_log_v2, &clients_info->log_start_v2,
-		QSEE_LOG_BUF_SIZE_V2 - sizeof(struct tzdbg_log_pos_v2_t),
-		count, TZDBG_QSEE_LOG_2ND);
-}
-
-static int _disp_qsee_log_stats(size_t count, bool check_log_state)
-{
-	static struct tzdbg_log_pos_t log_start = {0};
-	static struct tzdbg_log_pos_v2_t log_start_v2 = {0};
-
-	if (!tzdbg.tz_qsee_plain_log_enabled)
-		return 0;
-
-	pr_debug("log_start: [wrap,offset]:[0x%x, 0x%x], log_start_v2: [wrap,offset]: [0x%x, 0x%x]\n",
-		log_start.wrap, log_start.offset, log_start_v2.wrap, log_start_v2.offset);
-
-	pr_debug("g_qsee_log: [wrap,offset]:[0x%x, 0x%x], g_qsee_log_v2: [wrap,offset]:[0x%x, 0x%x]\n",
-		g_qsee_log->log_pos.wrap, g_qsee_log->log_pos.offset,
-		g_qsee_log_v2->log_pos.wrap, g_qsee_log_v2->log_pos.offset);
-
-	if (check_log_state)
-		return check_tz_qsee_log_state(g_qsee_log, &log_start,
-					       g_qsee_log_v2, &log_start_v2);
-
-	if (!tzdbg.is_enlarged_buf)
-		return _disp_log_stats(g_qsee_log, &log_start,
-			QSEE_LOG_BUF_SIZE - sizeof(struct tzdbg_log_pos_t),
 			count, TZDBG_QSEE_LOG);
 
-	return _disp_log_stats_v2(g_qsee_log_v2, &log_start_v2,
+	return _disp_log_stats_v2(g_qsee_log_v2, &clients_info->log_start_v2,
 		QSEE_LOG_BUF_SIZE_V2 - sizeof(struct tzdbg_log_pos_v2_t),
 		count, TZDBG_QSEE_LOG);
 }
@@ -1842,7 +1776,7 @@ static ssize_t tzdbg_fs_read_unencrypted(struct clients_info_t *clients_info, in
 
 	if (tz_id == TZDBG_BOOT || tz_id == TZDBG_RESET ||
 		tz_id == TZDBG_INTERRUPT || tz_id == TZDBG_GENERAL ||
-		tz_id == TZDBG_VMID || tz_id == TZDBG_LOG || tz_id == TZDBG_LOG_2ND) {
+		tz_id == TZDBG_VMID || tz_id == TZDBG_LOG) {
 		if (!tzdbg.tz_qsee_plain_log_enabled)
 			return 0;
 
@@ -1878,27 +1812,14 @@ static ssize_t tzdbg_fs_read_unencrypted(struct clients_info_t *clients_info, in
 	case TZDBG_LOG:
 		if (TZBSP_DIAG_MAJOR_VERSION_LEGACY <
 				(tzdbg.diag_buf->version >> 16)) {
-			len = _disp_tz_log_stats(count, false);
+			len = _disp_tz_log_stats(clients_info, count, false);
 			*offp = 0;
 		} else {
-			len = _disp_tz_log_stats_legacy(TZDBG_LOG);
-		}
-		break;
-	case TZDBG_LOG_2ND:
-		if (TZBSP_DIAG_MAJOR_VERSION_LEGACY <
-				(tzdbg.diag_buf->version >> 16)) {
-			len = _disp_tz_log_stats_2nd(clients_info, count, false);
-			*offp = 0;
-		} else {
-			len = _disp_tz_log_stats_legacy(TZDBG_LOG_2ND);
+			len = _disp_tz_log_stats_legacy();
 		}
 		break;
 	case TZDBG_QSEE_LOG:
-		len = _disp_qsee_log_stats(count, false);
-		*offp = 0;
-		break;
-	case TZDBG_QSEE_LOG_2ND:
-		len = _disp_qsee_log_stats_2nd(clients_info, count, false);
+		len = _disp_qsee_log_stats(clients_info, count, false);
 		*offp = 0;
 		break;
 	case TZDBG_HYP_GENERAL:
@@ -1946,7 +1867,7 @@ static int is_log_ready(int tz_id, struct clients_info_t *clients_info)
 		if ((!tzdbg.is_full_encrypted_tz_logs_supported)
 				&& (tzdbg.is_full_encrypted_tz_logs_enabled))
 			pr_info("TZ not supporting full encrypted log functionality\n");
-		if (tz_id == TZDBG_LOG || tz_id == TZDBG_LOG_2ND) {
+		if (tz_id == TZDBG_LOG) {
 			enc_log_info = &enc_tzlog_info;
 			log_id = ENCRYPTED_TZ_LOG_ID;
 		} else { // Can be qsee log only
@@ -1982,14 +1903,9 @@ static int is_log_ready(int tz_id, struct clients_info_t *clients_info)
 		if (tz_id == TZDBG_LOG) {
 			// update tz_log buffer
 			memcpy_fromio((void *)tzdbg.diag_buf, tzdbg.virt_iobase, debug_rw_buf_size);
-			ret = _disp_tz_log_stats(0, true);
-		} else if (tz_id == TZDBG_LOG_2ND) {
-			memcpy_fromio((void *)tzdbg.diag_buf, tzdbg.virt_iobase, debug_rw_buf_size);
-			ret = _disp_tz_log_stats_2nd(clients_info, 0, true);
-		} else if (tz_id == TZDBG_QSEE_LOG) {
-			ret = _disp_qsee_log_stats(0, true);
+			ret = _disp_tz_log_stats(clients_info, 0, true);
 		} else {
-			ret = _disp_qsee_log_stats_2nd(clients_info, 0, true);
+			ret = _disp_qsee_log_stats(clients_info, 0, true);
 		}
 	}
 
@@ -2012,11 +1928,11 @@ static ssize_t tzdbg_fs_read_encrypted(struct clients_info_t *clients_info,
 	mutex_lock(&tzdbg_mutex);
 	if (!clients_info->display_len) {
 
-		if (tz_id == TZDBG_QSEE_LOG || tz_id == TZDBG_QSEE_LOG_2ND)
+		if (tz_id == TZDBG_QSEE_LOG)
 			clients_info->display_len = _disp_encrpted_log_stats(
 					&enc_qseelog_info,
 					tz_id, ENCRYPTED_QSEE_LOG_ID);
-		else // tz_id == TZDBG_LOG || tz_id == TZDBG_LOG_2ND
+		else
 			clients_info->display_len = _disp_encrpted_log_stats(
 					&enc_tzlog_info,
 					tz_id, ENCRYPTED_TZ_LOG_ID);
@@ -2043,6 +1959,7 @@ static ssize_t tzdbg_fs_read_encrypted(struct clients_info_t *clients_info,
 static ssize_t tzdbg_fs_read(struct file *file, char __user *buf,
 	size_t count, loff_t *offp)
 {
+	struct seq_file *seq = file->private_data;
 	int tz_id = TZDBG_STATS_MAX;
 	ssize_t len = 0;
 	struct clients_info_t *clients_info = NULL;
@@ -2056,10 +1973,12 @@ static ssize_t tzdbg_fs_read(struct file *file, char __user *buf,
 	if (!clients_info)
 		return -ENODATA;
 
-	tz_id = *(int *)((struct seq_file *)file->private_data)->private;
-
-	if (tz_id < 0 || tz_id >= TZDBG_STATS_MAX)
-		return -EINVAL;
+	if (seq)
+		tz_id = *(int *)(seq->private);
+	else {
+		pr_err("%s: Seq data null unable to proceed\n", __func__);
+		return 0;
+	}
 
 	if (!tzdbg.is_encrypted_log_enabled ||
 	    (tz_id == TZDBG_HYP_GENERAL || tz_id == TZDBG_HYP_LOG)
@@ -2067,6 +1986,7 @@ static ssize_t tzdbg_fs_read(struct file *file, char __user *buf,
 		len = tzdbg_fs_read_unencrypted(clients_info, tz_id, buf, count, offp);
 	else
 		len = tzdbg_fs_read_encrypted(clients_info, tz_id, buf, count, offp);
+
 	return len;
 }
 
@@ -2074,16 +1994,6 @@ static int tzdbg_procfs_open(struct inode *inode, struct file *file)
 {
 	struct clients_info_t *clients_info = NULL;
 	int ret = 0;
-	void *data = NULL;
-
-#if KERNEL_VERSION(6, 0, 0) >= LINUX_VERSION_CODE
-	data = PDE_DATA(inode);
-#else
-	data = pde_data(inode);
-#endif
-
-	if (!data)
-		return -EINVAL;
 
 	clients_info = kzalloc(sizeof(*clients_info), GFP_KERNEL);
 	if (!clients_info)
@@ -2094,8 +2004,11 @@ static int tzdbg_procfs_open(struct inode *inode, struct file *file)
 	list_add(&clients_info->list, &clients_list);
 	mutex_unlock(&tzdbg_mutex);
 
-	ret = single_open(file, NULL, data);
-
+#if (LINUX_VERSION_CODE <= KERNEL_VERSION(6,0,0))
+	ret = single_open(file, NULL, PDE_DATA(inode));
+#else
+	ret = single_open(file, NULL, pde_data(inode));
+#endif
 	if (ret) {
 		mutex_lock(&tzdbg_mutex);
 		list_del(&clients_info->list);
@@ -2142,9 +2055,8 @@ static __poll_t tzdbg_procfs_poll(struct file *file, struct poll_table_struct *w
 	 *
 	 * Return POLLERR so that userspace doesn't poll again in this case.
 	 */
-	if (!((tz_id == TZDBG_LOG || tz_id == TZDBG_LOG_2ND ||
-	       tz_id == TZDBG_QSEE_LOG || tz_id == TZDBG_QSEE_LOG_2ND) &&
-	       (tzdbg.is_encrypted_log_enabled || tzdbg.tz_qsee_plain_log_enabled)))
+	if (!((tz_id == TZDBG_LOG || tz_id == TZDBG_QSEE_LOG) &&
+		(tzdbg.is_encrypted_log_enabled || tzdbg.tz_qsee_plain_log_enabled)))
 		return POLLERR;
 
 	mutex_lock(&tzdbg_mutex);
@@ -2198,50 +2110,15 @@ static int tzdbg_init_tme_log(struct platform_device *pdev, void __iomem *virt_i
 }
 
 /*
- * Register qsee log buffer with QTEE.
- */
-static int tzdbg_register_qsee_log_buf(void)
-{
-	int ret = 0;
-	uint32_t ns_vmids[] = {VMID_HLOS};
-	uint32_t ns_vm_perms[] = {PERM_READ | PERM_WRITE};
-	uint32_t ns_vm_nums = 1;
-
-	if (!tzdbg.is_encrypted_log_enabled) {
-		ret = qtee_shmbridge_register(coh_pmem,
-			qseelog_buf_size, ns_vmids, ns_vm_perms, ns_vm_nums,
-			PERM_READ | PERM_WRITE,
-			&qseelog_shmbridge_handle);
-		if (ret) {
-			pr_err("failed to create bridge for qsee_log buf\n");
-			return ret;
-		}
-	}
-
-	g_qsee_log->log_pos.wrap = g_qsee_log->log_pos.offset = 0;
-	g_qsee_log_v2->log_pos.wrap = g_qsee_log_v2->log_pos.offset = 0;
-
-	/* Always register qsee log buffer */
-	ret = qcom_scm_register_qsee_log_buf(coh_pmem, qseelog_buf_size);
-	if (ret) {
-		pr_err("scm_call to register log buf failed, resp result =%d\n", ret);
-		goto exit;
-	}
-
-	return ret;
-exit:
-	if (!tzdbg.is_encrypted_log_enabled)
-		qtee_shmbridge_deregister(qseelog_shmbridge_handle);
-	return ret;
-}
-
-/*
  * Allocates log buffer in HLOS and register with QTEE.
  */
-static int tzdbg_allocate_qsee_log_buf(struct platform_device *pdev)
+static int tzdbg_register_qsee_log_buf(struct platform_device *pdev)
 {
 	int ret = 0;
 	void *buf = NULL;
+	uint32_t ns_vmids[] = {VMID_HLOS};
+	uint32_t ns_vm_perms[] = {PERM_READ | PERM_WRITE};
+	uint32_t ns_vm_nums = 1;
 
 	if (tzdbg.is_enlarged_buf) {
 		if (of_property_read_u32((&pdev->dev)->of_node,
@@ -2259,66 +2136,55 @@ static int tzdbg_allocate_qsee_log_buf(struct platform_device *pdev)
 	if (buf == NULL)
 		return -ENOMEM;
 
-	g_qsee_log = (struct tzdbg_log_t *)buf;
-	g_qsee_log_v2 = (struct tzdbg_log_v2_t *)buf;
+	if (!tzdbg.is_encrypted_log_enabled) {
+		ret = qtee_shmbridge_register(coh_pmem,
+			qseelog_buf_size, ns_vmids, ns_vm_perms, ns_vm_nums,
+			PERM_READ | PERM_WRITE,
+			&qseelog_shmbridge_handle);
+		if (ret) {
+			pr_err("failed to create bridge for qsee_log buf\n");
+			goto exit_free_mem;
+		}
+	}
 
-	ret = tzdbg_register_qsee_log_buf();
-	if (ret)
-		goto exit;
+	g_qsee_log = (struct tzdbg_log_t *)buf;
+	g_qsee_log->log_pos.wrap = g_qsee_log->log_pos.offset = 0;
+
+	g_qsee_log_v2 = (struct tzdbg_log_v2_t *)buf;
+	g_qsee_log_v2->log_pos.wrap = g_qsee_log_v2->log_pos.offset = 0;
+
+	/* Always register qsee log buffer */
+	ret = qcom_scm_register_qsee_log_buf(coh_pmem, qseelog_buf_size);
+	if (ret) {
+		pr_err("scm_call to register log buf failed, resp result =%d\n", ret);
+		goto exit_dereg_bridge;
+	}
 
 	return ret;
 
-exit:
+exit_dereg_bridge:
+	if (!tzdbg.is_encrypted_log_enabled)
+		qtee_shmbridge_deregister(qseelog_shmbridge_handle);
+exit_free_mem:
 	dma_free_coherent(&pdev->dev, qseelog_buf_size,
 			(void *)g_qsee_log, coh_pmem);
 	return ret;
 }
 
-static void tzdbg_free_qsee_log_buf(struct device *dev)
+static void tzdbg_free_qsee_log_buf(struct platform_device *pdev)
 {
 	if (!tzdbg.is_encrypted_log_enabled)
 		qtee_shmbridge_deregister(qseelog_shmbridge_handle);
-	dma_free_coherent(dev, qseelog_buf_size,
+	dma_free_coherent(&pdev->dev, qseelog_buf_size,
 				(void *)g_qsee_log, coh_pmem);
-}
-
-static int tzdbg_register_encrypted_log_buf(void)
-{
-	int ret = 0;
-	uint32_t ns_vmids[] = {VMID_HLOS};
-	uint32_t ns_vm_perms[] = {PERM_READ | PERM_WRITE};
-	uint32_t ns_vm_nums = 1;
-
-	if (!tzdbg.is_encrypted_log_enabled)
-		return 0;
-
-	ret = qtee_shmbridge_register(enc_qseelog_info.paddr,
-			enc_qseelog_info.size, ns_vmids,
-			ns_vm_perms, ns_vm_nums,
-			PERM_READ | PERM_WRITE, &enc_qseelog_info.shmb_handle);
-	if (ret) {
-		pr_err("failed to create encr_qsee_log bridge, ret %d\n", ret);
-		return ret;
-	}
-
-	ret = qtee_shmbridge_register(enc_tzlog_info.paddr,
-			enc_tzlog_info.size, ns_vmids, ns_vm_perms, ns_vm_nums,
-			PERM_READ | PERM_WRITE, &enc_tzlog_info.shmb_handle);
-	if (ret) {
-		pr_err("failed to create encr_tz_log bridge, ret = %d\n", ret);
-		goto exit;
-	}
-
-	return ret;
-
-exit:
-	qtee_shmbridge_deregister(enc_qseelog_info.shmb_handle);
-	return ret;
 }
 
 static int tzdbg_allocate_encrypted_log_buf(struct platform_device *pdev)
 {
 	int ret = 0;
+	uint32_t ns_vmids[] = {VMID_HLOS};
+	uint32_t ns_vm_perms[] = {PERM_READ | PERM_WRITE};
+	uint32_t ns_vm_nums = 1;
 
 	if (!tzdbg.is_encrypted_log_enabled)
 		return 0;
@@ -2333,6 +2199,14 @@ static int tzdbg_allocate_encrypted_log_buf(struct platform_device *pdev)
 	if (enc_qseelog_info.vaddr == NULL)
 		return -ENOMEM;
 
+	ret = qtee_shmbridge_register(enc_qseelog_info.paddr,
+			enc_qseelog_info.size, ns_vmids,
+			ns_vm_perms, ns_vm_nums,
+			PERM_READ | PERM_WRITE, &enc_qseelog_info.shmb_handle);
+	if (ret) {
+		pr_err("failed to create encr_qsee_log bridge, ret %d\n", ret);
+		goto exit_free_qseelog;
+	}
 	pr_debug("Alloc memory for encr_qsee_log, size = %zu\n",
 			enc_qseelog_info.size);
 
@@ -2340,36 +2214,39 @@ static int tzdbg_allocate_encrypted_log_buf(struct platform_device *pdev)
 	enc_tzlog_info.vaddr = dma_alloc_coherent(&pdev->dev,
 					enc_tzlog_info.size,
 					&enc_tzlog_info.paddr, GFP_KERNEL);
-	if (enc_tzlog_info.vaddr == NULL) {
-		ret = -ENOMEM;
-		goto exit_free_qseelog;
-	}
+	if (enc_tzlog_info.vaddr == NULL)
+		goto exit_unreg_qseelog;
 
+	ret = qtee_shmbridge_register(enc_tzlog_info.paddr,
+			enc_tzlog_info.size, ns_vmids, ns_vm_perms, ns_vm_nums,
+			PERM_READ | PERM_WRITE, &enc_tzlog_info.shmb_handle);
+	if (ret) {
+		pr_err("failed to create encr_tz_log bridge, ret = %d\n", ret);
+		goto exit_free_tzlog;
+	}
 	pr_debug("Alloc memory for encr_tz_log, size %zu\n",
 		enc_qseelog_info.size);
-
-	ret = tzdbg_register_encrypted_log_buf();
-	if (ret)
-		goto exit_free_tzlog;
 
 	return 0;
 
 exit_free_tzlog:
 	dma_free_coherent(&pdev->dev, enc_tzlog_info.size,
 			enc_tzlog_info.vaddr, enc_tzlog_info.paddr);
+exit_unreg_qseelog:
+	qtee_shmbridge_deregister(enc_qseelog_info.shmb_handle);
 exit_free_qseelog:
 	dma_free_coherent(&pdev->dev, enc_qseelog_info.size,
 			enc_qseelog_info.vaddr, enc_qseelog_info.paddr);
-	return ret;
+	return -ENOMEM;
 }
 
-static void tzdbg_free_encrypted_log_buf(struct device *dev)
+static void tzdbg_free_encrypted_log_buf(struct platform_device *pdev)
 {
 	qtee_shmbridge_deregister(enc_tzlog_info.shmb_handle);
-	dma_free_coherent(dev, enc_tzlog_info.size,
+	dma_free_coherent(&pdev->dev, enc_tzlog_info.size,
 			enc_tzlog_info.vaddr, enc_tzlog_info.paddr);
 	qtee_shmbridge_deregister(enc_qseelog_info.shmb_handle);
-	dma_free_coherent(dev, enc_qseelog_info.size,
+	dma_free_coherent(&pdev->dev, enc_qseelog_info.size,
 			enc_qseelog_info.vaddr, enc_qseelog_info.paddr);
 }
 
@@ -2623,16 +2500,6 @@ static bool tzdbg_query_tz_time(void)
 
 	return true;
 }
-
-static void tzdbg_enable_tz_time(void)
-{
-	g_realtime_consolidation_enable = tzdbg_query_tz_time();
-	if (g_realtime_consolidation_enable)
-		pr_info("Timestamp consolidation is enabled. Ticks is %lld, Frequency is %lld, Hlos time is %lld\n",
-			g_tz_ticks_baseline, g_tz_ticks_frequency, g_hlos_uptime_baseline);
-	else
-		pr_info("Timestamp consolidation is not supported!\n");
-}
 #endif
 
 /*
@@ -2762,11 +2629,10 @@ static int tz_log_probe(struct platform_device *pdev)
 	 * The buffer should be registered even if later, HLOS isn't allowed to
 	 * access contents directly.
 	 */
-	ret = tzdbg_allocate_qsee_log_buf(pdev);
+	ret = tzdbg_register_qsee_log_buf(pdev);
 	if (ret) {
 		pr_warn("Failure with plain qsee log buffer, Skipping qsee_log node creation..\n");
 		tzdbg.stat[TZDBG_QSEE_LOG].avail = false;
-		tzdbg.stat[TZDBG_QSEE_LOG_2ND].avail = false;
 	}
 
 	/* Allocate encrypted qsee and tz log buffer if encryption is enabled */
@@ -2792,7 +2658,12 @@ static int tz_log_probe(struct platform_device *pdev)
 	}
 
 #if (KERNEL_VERSION(6, 12, 0) <= LINUX_VERSION_CODE) && defined(CONFIG_TZLOG_TIME_CONSOLIDATE)
-	tzdbg_enable_tz_time();
+	g_realtime_consolidation_enable = tzdbg_query_tz_time();
+	if (g_realtime_consolidation_enable)
+		pr_info("Timestamp consolidation is enabled. Ticks is %lld, Frequency is %lld, Hlos time is %lld\n",
+			g_tz_ticks_baseline, g_tz_ticks_frequency, g_hlos_uptime_baseline);
+	else
+		pr_info("Timestamp consolidation is not supported!\n");
 #endif
 
 	if (tzdbg_fs_init(pdev))
@@ -2803,9 +2674,9 @@ exit_free_disp_buf:
 	dma_free_coherent(&pdev->dev, display_buf_size,
 			(void *)tzdbg.disp_buf, disp_buf_paddr);
 exit_free_encr_log_buf:
-	tzdbg_free_encrypted_log_buf(&pdev->dev);
+	tzdbg_free_encrypted_log_buf(pdev);
 exit_free_qsee_log_buf:
-	tzdbg_free_qsee_log_buf(&pdev->dev);
+	tzdbg_free_qsee_log_buf(pdev);
 	if (tzdbg.tz_qsee_plain_log_enabled)
 		kfree(tzdbg.diag_buf);
 	return -ENXIO;
@@ -2820,8 +2691,8 @@ static void tz_log_remove(struct platform_device *pdev)
 	tzdbg_fs_exit(pdev);
 	dma_free_coherent(&pdev->dev, display_buf_size,
 			(void *)tzdbg.disp_buf, disp_buf_paddr);
-	tzdbg_free_encrypted_log_buf(&pdev->dev);
-	tzdbg_free_qsee_log_buf(&pdev->dev);
+	tzdbg_free_encrypted_log_buf(pdev);
+	tzdbg_free_qsee_log_buf(pdev);
 	if (!tzdbg.is_encrypted_log_enabled)
 		kfree(tzdbg.diag_buf);
 
@@ -2829,39 +2700,6 @@ static void tz_log_remove(struct platform_device *pdev)
 	return 0;
 #endif
 }
-
-static int tz_log_pm_freeze(struct device *dev)
-{
-	return 0;
-}
-
-static int tz_log_pm_restore(struct device *dev)
-{
-	int ret = 0;
-
-	ret = tzdbg_register_qsee_log_buf();
-	if (ret)
-		goto exit;
-
-	ret = tzdbg_register_encrypted_log_buf();
-	if (ret)
-		goto exit;
-
-#if (KERNEL_VERSION(6, 12, 0) <= LINUX_VERSION_CODE) && defined(CONFIG_TZLOG_TIME_CONSOLIDATE)
-	tzdbg_enable_tz_time();
-#endif
-	return ret;
-
-exit:
-	tzdbg_free_encrypted_log_buf(dev);
-	tzdbg_free_qsee_log_buf(dev);
-	return ret;
-}
-
-static const struct dev_pm_ops tz_log_pm_ops = {
-	.freeze = tz_log_pm_freeze,
-	.restore = tz_log_pm_restore,
-};
 
 static const struct of_device_id tzlog_match[] = {
 	{.compatible = "qcom,tz-log"},
@@ -2875,7 +2713,6 @@ static struct platform_driver tz_log_driver = {
 		.name = "tz_log",
 		.of_match_table = tzlog_match,
 		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
-		.pm = &tz_log_pm_ops,
 	},
 };
 
