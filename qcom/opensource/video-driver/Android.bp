@@ -3,8 +3,7 @@ headers_src = [
 ]
 
 video_headers_out = [
-    "vidc/media/msm_media_info.h",
-    "vidc/media/msm_vidc_utils.h",
+    "vidc/media/v4l2_vidc_extensions.h",
 ]
 
 video_kernel_headers_verbose = "--verbose "
