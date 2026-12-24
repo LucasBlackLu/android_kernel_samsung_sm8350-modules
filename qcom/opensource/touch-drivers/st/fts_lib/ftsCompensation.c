@@ -3,7 +3,7 @@
  * Copyright (C) 2016-2019, STMicroelectronics Limited.
  * Authors: AMG(Analog Mems Group) <marco.cali@st.com>
  *
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 /*
@@ -503,8 +503,7 @@ int readSelfSenseCompensationData(struct fts_ts_info *info, u8 type, SelfSenseDa
   * initialization data
   * @return OK if success or an error code which specify the type of error
   */
-static int readTotMutualSenseGlobalData(struct fts_ts_info *info, u64 *address,
-	TotMutualSenseData *global)
+int readTotMutualSenseGlobalData(struct fts_ts_info *info, u64 *address, TotMutualSenseData *global)
 {
 	int ret;
 	u8 data[COMP_DATA_GLOBAL];
@@ -539,8 +538,7 @@ static int readTotMutualSenseGlobalData(struct fts_ts_info *info, u64 *address,
   * MS initialization data
   * @return OK if success or an error code which specify the type of error
   */
-static int readTotMutualSenseNodeData(struct fts_ts_info *info, u64 address,
-	TotMutualSenseData *node)
+int readTotMutualSenseNodeData(struct fts_ts_info *info, u64 address, TotMutualSenseData *node)
 {
 	int ret, i;
 	int size = node->header.force_node * node->header.sense_node;

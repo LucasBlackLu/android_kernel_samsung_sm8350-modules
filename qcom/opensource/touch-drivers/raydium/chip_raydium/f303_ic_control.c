@@ -3,7 +3,7 @@
  * Raydium TouchScreen driver.
  *
  * Copyright (c) 2021  Raydium tech Ltd.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -314,8 +314,7 @@ unsigned char wait_fw_state_3x(unsigned int u32_addr, unsigned int u32_state, un
 	return SUCCESS;
 }
 
-static unsigned char wait_T2D_done_state_3x(unsigned int u32_addr,
-		unsigned short u16_delay, unsigned short u16_retry)
+unsigned char wait_T2D_done_state_3x(unsigned int u32_addr, unsigned short u16_delay, unsigned short u16_retry)
 {
 	unsigned int u32_read_data = 0;
 
@@ -333,7 +332,7 @@ static unsigned char wait_T2D_done_state_3x(unsigned int u32_addr,
 	return SUCCESS;
 }
 
-static unsigned char WriteToDriver_3x(unsigned char *p_u8_data, unsigned char u8_data_length)
+unsigned char WriteToDriver_3x(unsigned char *p_u8_data, unsigned char u8_data_length)
 {
 	unsigned int u32_write = 0;
 
@@ -401,8 +400,7 @@ static unsigned char WriteToDriver_3x(unsigned char *p_u8_data, unsigned char u8
 	return SUCCESS;
 }
 
-static __maybe_unused unsigned char ReadFromDriver_3x(unsigned char *p_u8_addr,
-		unsigned char u8_read_len, unsigned char *p_u8_output_buf)
+unsigned char ReadFromDriver_3x(unsigned char *p_u8_addr, unsigned char u8_read_len, unsigned char *p_u8_output_buf)
 {
 	unsigned int u32_write = 0;
 

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Samsung SLSI touch driver (ported from sm8350 5.4 sec_input/slsi)
+
+slsi_ts-y := slsi_core.o slsi_fn.o slsi_fw.o slsi_cmd.o slsi_dump.o slsi_ioctl.o slsi_vendor.o
+obj-$(CONFIG_TOUCHSCREEN_SLSI) += slsi_ts.o

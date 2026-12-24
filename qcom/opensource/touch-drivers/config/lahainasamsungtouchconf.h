@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Samsung t2q / sm8350 touch module configuration (CLO 6.12 lahaina/yupik) */
+
+#define CONFIG_TOUCH_FOCALTECH 1
+#define CONFIG_TOUCHSCREEN_FTS_DIRECTORY "focaltech_touch"
+#define CONFIG_TOUCHSCREEN_NT36XXX_I2C 1
+#define CONFIG_QTS_ENABLE 1
+
+#define CONFIG_INPUT_SEC_INPUT 1
+#define CONFIG_SEC_DEBUG_TSP_LOG 1
+#define CONFIG_INPUT_TOUCHSCREEN_TCLMV2 1
+#define CONFIG_INPUT_SEC_SECURE_TOUCH 1
+#define CONFIG_TOUCHSCREEN_DUMP_MODE 1
+#define CONFIG_TOUCHSCREEN_SLSI 1
