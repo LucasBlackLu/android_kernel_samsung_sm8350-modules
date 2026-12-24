@@ -105,8 +105,7 @@ int synx_util_init_coredata(struct synx_coredata *synx_obj,
 
 		synx_obj->fence = fence;
 		dprintk(SYNX_MEM,
-			"allocated backing fence %pK, context %llu seqno %llu\n",
-			fence, dma_context, seq);
+			"allocated backing fence %pK\n", fence);
 
 		entry = kzalloc(sizeof(*entry), GFP_KERNEL);
 		if (IS_ERR_OR_NULL(entry)) {
@@ -169,7 +168,7 @@ int synx_dma_add_cb_no_enable_sig(struct dma_fence *fence,
 }
 
 int synx_util_add_callback(struct synx_coredata *synx_obj,
-	u32 h_synx, bool may_sleep)
+	u32 h_synx)
 {
 	int rc;
 	struct synx_signal_cb *signal_cb;
@@ -177,10 +176,7 @@ int synx_util_add_callback(struct synx_coredata *synx_obj,
 	if (IS_ERR_OR_NULL(synx_obj))
 		return -SYNX_INVALID;
 
-	if (may_sleep)
-		signal_cb = kzalloc(sizeof(*signal_cb), GFP_KERNEL);
-	else
-		signal_cb = kzalloc(sizeof(*signal_cb), GFP_ATOMIC);
+	signal_cb = kzalloc(sizeof(*signal_cb), GFP_ATOMIC);
 	if (IS_ERR_OR_NULL(signal_cb)) {
 		dprintk(SYNX_ERR, "signal_cb allocation failed\n");
 		return -SYNX_NOMEM;
@@ -553,20 +549,7 @@ void synx_util_object_destroy(struct synx_coredata *synx_obj)
 		kfree(data);
 	}
 
-	/*
-	 * Release the extra child map_entry references that were acquired
-	 * during merge creation (synx_util_populate_map_entries). Only
-	 * objects created by the SYNX_MERGE / SYNX_MERGE_N path have
-	 * SYNX_CREATE_MERGED_FENCE set in their type and own those extra
-	 * references. Objects created by SYNX_IMPORT wrapping an already-
-	 * signaled dma_fence_array never take those extra references, so
-	 * releasing them here would cause a double-put and potential UAF in
-	 * synx_util_release_map_entry(). Guard this block with
-	 * synx_util_is_merged_object() to ensure we only release references
-	 * that were actually acquired.
-	 */
-	if (synx_util_is_merged_object(synx_obj) &&
-		dma_fence_is_array(synx_obj->fence)) {
+	if (dma_fence_is_array(synx_obj->fence)) {
 		array = to_dma_fence_array(synx_obj->fence);
 		if (!IS_ERR_OR_NULL(array)) {
 			for (i = 0; i < array->num_fences; i++) {
@@ -718,8 +701,7 @@ int synx_alloc_local_handle(u32 *new_synx)
 
 int synx_util_init_handle(struct synx_client *client,
 	struct synx_coredata *synx_obj, u32 *new_h_synx,
-	void *map_entry, bool may_sleep,
-	struct synx_handle_coredata **handle_ref)
+	void *map_entry)
 {
 	int rc = SYNX_SUCCESS;
 	bool found = false;
@@ -729,7 +711,7 @@ int synx_util_init_handle(struct synx_client *client,
 		IS_ERR_OR_NULL(new_h_synx) || IS_ERR_OR_NULL(map_entry))
 		return -SYNX_INVALID;
 
-	synx_data = kzalloc(sizeof(*synx_data), may_sleep ? GFP_KERNEL : GFP_ATOMIC);
+	synx_data = kzalloc(sizeof(*synx_data), GFP_ATOMIC);
 	if (IS_ERR_OR_NULL(synx_data)) {
 		dprintk(SYNX_ERR, "synx data allocation failed\n");
 		return -SYNX_NOMEM;
@@ -758,17 +740,11 @@ int synx_util_init_handle(struct synx_client *client,
 			break;
 		}
 	}
-	if (unlikely(found)) {
+	if (unlikely(found))
 		kfree(synx_data);
-		synx_data = curr;
-	} else {
+	else
 		hash_add(client->handle_map,
 			&synx_data->node, *new_h_synx);
-	}
-	if (rc == SYNX_SUCCESS && handle_ref) {
-		kref_get(&synx_data->refcount);
-		*handle_ref = synx_data;
-	}
 	spin_unlock_bh(&client->handle_map_lock);
 
 	return rc;
@@ -1129,16 +1105,12 @@ struct synx_handle_coredata *synx_util_acquire_handle(
 struct synx_map_entry *synx_util_insert_to_map(
 	struct synx_coredata *synx_obj,
 	u32 h_synx, u32 flags,
-	bool map_entry_can_exist,
-	bool may_sleep)
+	bool map_entry_can_exist)
 {
 	struct synx_map_entry *map_entry;
 	struct synx_map_entry *curr;
 
-	if (may_sleep)
-		map_entry = kzalloc(sizeof(*map_entry), GFP_KERNEL);
-	else
-		map_entry = kzalloc(sizeof(*map_entry), GFP_ATOMIC);
+	map_entry = kzalloc(sizeof(*map_entry), GFP_ATOMIC);
 	if (IS_ERR_OR_NULL(map_entry)) {
 		dprintk(SYNX_ERR, "map_entry allocation failed\n");
 		return ERR_PTR(-SYNX_NOMEM);
@@ -1559,26 +1531,23 @@ void synx_util_cb_dispatch(struct work_struct *cb_dispatch)
 	client = synx_get_client(synx_cb->session);
 	if (IS_ERR_OR_NULL(client)) {
 		dprintk(SYNX_ERR,
-			"invalid session data %pK in cb payload: idx %u, h_synx %u, status %u\n",
-			synx_cb->session, synx_cb->idx, synx_cb->h_synx, synx_cb->status);
+			"invalid session data %pK in cb payload\n",
+			synx_cb->session);
 		goto free;
 	}
 
 	if (synx_cb->idx == 0 ||
 		synx_cb->idx >= SYNX_MAX_OBJS) {
 		dprintk(SYNX_ERR,
-			"[sess :%llu] invalid cb index %u, h_synx %u, status %u\n",
-			client->id, synx_cb->idx, synx_cb->h_synx, synx_cb->status);
+			"[sess :%llu] invalid cb index %u\n",
+			client->id, synx_cb->idx);
 		goto fail;
 	}
 
 	status = synx_cb->status;
 	cb = &client->cb_table[synx_cb->idx];
 	if (!cb->is_valid) {
-		dprintk(SYNX_ERR,
-			"invalid cb payload: session %pK, client_id %llu, idx %u, handle %u, status %u, cb_idx %u, cb_h_synx %u\n",
-			synx_cb->session, client->id, synx_cb->idx, synx_cb->h_synx,
-			synx_cb->status, cb->idx, cb->kernel_cb.h_synx);
+		dprintk(SYNX_ERR, "invalid cb payload\n");
 		goto fail;
 	}
 
@@ -1780,8 +1749,8 @@ static void synx_client_cleanup(struct work_struct *dispatch)
 	struct hlist_node *tmp;
 
 	if (__ratelimit(&synx_ratelimit_state))
-		dprintk(SYNX_INFO, "[sess :%llu] session removed %s addr %pK\n",
-			client->id, client->name, client);
+		dprintk(SYNX_INFO, "[sess :%llu] session removed %s\n",
+			client->id, client->name);
 	/*
 	 * go over all the remaining synx obj handles
 	 * un-released from this session and remove them.
