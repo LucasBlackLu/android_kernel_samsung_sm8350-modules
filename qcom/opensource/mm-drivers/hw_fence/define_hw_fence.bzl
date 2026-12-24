@@ -1,6 +1,6 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
-load("//vendor/qcom/opensource/mm-drivers:target_variants.bzl", "get_all_variants")
+load("//qcom/opensource/mm-drivers:target_variants.bzl", "get_all_variants")
 
 def _define_module(target, variant):
     tv = "{}_{}".format(target, variant)
@@ -53,8 +53,8 @@ def _define_module(target, variant):
             },
         },
         deps = deps + [
-            "//vendor/qcom/opensource/synx-kernel:synx_headers",
-            "//vendor/qcom/opensource/mm-drivers:mm_drivers_headers",
+            "//qcom/opensource/synx-kernel:synx_headers",
+            "//qcom/opensource/mm-drivers:mm_drivers_headers",
         ],
         kernel_build = kernel_build,
     )
