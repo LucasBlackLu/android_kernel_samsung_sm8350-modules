@@ -30,9 +30,7 @@
 #include <linux/ipv6.h>
 #include <linux/suspend.h>
 #include <linux/notifier.h>
-#if !defined(TRANSPORT_RMNET_BAM)
 #include <linux/ipa.h>
-#endif
 #include "rmnet_mem.h"
 
 #define NLMSG_FLOW_ACTIVATE 1
@@ -84,8 +82,6 @@ static struct notifier_block dfc_pm_notifier = {
 };
 
 static struct qmi_info __rcu *qmi_info_ptr = NULL;
-DEFINE_STATIC_SRCU(qmi_info_srcu);
-static struct qmi_info __rcu *qmi_info_srcu_ptr = NULL;
 
 static int
 qmi_rmnet_del_flow(struct net_device *dev, struct tcmsg *tcm,
@@ -610,28 +606,6 @@ struct rmnet_bearer_map *qmi_rmnet_get_bearer_noref(struct qos_info *qos_info,
 	return bearer;
 }
 
-/**
- * qmi_rmnet_flow_control_queue_pair - Control both data and ACK queues
- * @dev: Network device
- * @data_queue_id: Data queue ID
- * @enable: RMNET_QUEUE_PAIR_ENABLE or RMNET_QUEUE_PAIR_DISABLE
- *
- * Controls both the data queue and its corresponding ACK queue .
- * This ensures consistent flow control for both data and ACK traffic.
- */
-void qmi_rmnet_flow_control_queue_pair(struct net_device *dev,
-				       uint32_t data_queue_id,
-				       int enable)
-{
-	uint32_t ack_queue_id = data_queue_id + ACK_MQ_OFFSET;
-
-	/* Control data queue */
-	qmi_rmnet_flow_control(dev, data_queue_id, enable);
-
-	/* Control ACK queue */
-	qmi_rmnet_flow_control(dev, ack_queue_id, enable);
-}
-EXPORT_SYMBOL(qmi_rmnet_flow_control_queue_pair);
 
 
 #else
@@ -819,7 +793,6 @@ int qmi_rmnet_change_link(struct net_device *dev, void *port, void *tcm_pt,
 		if (qmi) {
 			qmi->port = port;
 			rcu_assign_pointer(qmi_info_ptr, qmi);
-			rcu_assign_pointer(qmi_info_srcu_ptr, qmi);
 		}
 
 		break;
@@ -1114,34 +1087,6 @@ done:
 	return txq;
 }
 
-/* Legacy queue selection (non-DFC mode) */
-int qmi_rmnet_get_queue_legacy(struct net_device *dev, struct sk_buff *skb)
-{
-	struct rmnet_priv *priv = netdev_priv(dev);
-	uint32_t data_queue;
-	void *p;
-	int txq = 0;
-	bool is_ack;
-
-	/* Look up flow by mark (same mark for data and ACK) */
-	p = xa_load(&priv->queue_map, skb->mark);
-	if (p && xa_is_value(p)) {
-		data_queue = xa_to_value(p);
-
-		is_ack = qmi_rmnet_is_tcp_ack(skb);
-		if (is_ack)
-			txq = data_queue + ACK_MQ_OFFSET;
-		else
-			txq = data_queue;
-
-		trace_legacy_flow_check(dev->name, skb->len, skb->mark,
-					txq, is_ack);
-	}
-
-	return txq;
-}
-EXPORT_SYMBOL(qmi_rmnet_get_queue_legacy);
-
 int qmi_rmnet_get_queue(struct net_device *dev, struct sk_buff *skb)
 {
 	struct qos_info *qos = rmnet_get_qos_pt(dev);
@@ -1323,7 +1268,6 @@ static int qmi_rmnet_pm_notify_cb(struct notifier_block *notifier,
 	struct rmnet_port *port = NULL;
 	struct qmi_info *qmi = NULL;
 	u8 num_bearers, notify_ps_on = 0;
-	int srcu_idx;
 
 	trace_dfc_pm_event(pm_event);
 
@@ -1333,13 +1277,13 @@ static int qmi_rmnet_pm_notify_cb(struct notifier_block *notifier,
 			cancel_delayed_work_sync(&rmnet_work->work);
 		}
 
-		srcu_idx = srcu_read_lock(&qmi_info_srcu);
+		rcu_read_lock();
 
-		qmi = srcu_dereference(qmi_info_srcu_ptr, &qmi_info_srcu);
+		qmi = rcu_dereference(qmi_info_ptr);
 
 		if (!qmi) {
 			pr_err("%s() QMI client is NULL, Ignoring \n", __func__);
-			srcu_read_unlock(&qmi_info_srcu, srcu_idx);
+			rcu_read_unlock();
 			goto done;
 		}
 
@@ -1365,15 +1309,15 @@ static int qmi_rmnet_pm_notify_cb(struct notifier_block *notifier,
 
 			notify_ps_on = 1;
 		}
-		srcu_read_unlock(&qmi_info_srcu, srcu_idx);
+		rcu_read_unlock();
 
 	} else if (PM_POST_SUSPEND  == pm_event) {
-		srcu_idx = srcu_read_lock(&qmi_info_srcu);
-		qmi = srcu_dereference(qmi_info_srcu_ptr, &qmi_info_srcu);
+		rcu_read_lock();
+		qmi = rcu_dereference(qmi_info_ptr);
 
 		if (!qmi) {
 			pr_err("%s() QMI client is NULL, Ignoring\n", __func__);
-			srcu_read_unlock(&qmi_info_srcu, srcu_idx);
+			rcu_read_unlock();
 			goto done;
 		}
 
@@ -1381,7 +1325,7 @@ static int qmi_rmnet_pm_notify_cb(struct notifier_block *notifier,
 		 * can trigger the work again
 		 */
 		clear_bit(PS_WORK_ACTIVE_BIT, &qmi->ps_work_active);
-		srcu_read_unlock(&qmi_info_srcu, srcu_idx);
+		rcu_read_unlock();
 	}
 
 	if (port && rmnet_get_powersave_notif(port) && notify_ps_on) {
@@ -1639,8 +1583,6 @@ void qmi_rmnet_work_exit(void *port)
 
 	rmnet_work_quit = true;
 	RCU_INIT_POINTER(qmi_info_ptr, NULL);
-	RCU_INIT_POINTER(qmi_info_srcu_ptr, NULL);
-	synchronize_srcu(&qmi_info_srcu);
 	synchronize_rcu();
 
 	rmnet_work_inited = false;
